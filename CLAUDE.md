@@ -18,7 +18,7 @@ Plain static site. No framework, no build step, no package.json.
 | `manifest.json`, `icons/` | Home Screen web app (PWA) manifest and icons. |
 | `tests/` | Playwright browser tests (see below). |
 
-**Every change to `app.js` or `mongolian.js` must bump the `?v=N` query on their `<script>` tags in `index.html`** (currently `v=29`) — GitHub Pages caches scripts and phones otherwise keep the old version.
+**Every change to `app.js` or `mongolian.js` must bump the `?v=N` query on their `<script>` tags in `index.html`** (currently `v=30`) — GitHub Pages caches scripts and phones otherwise keep the old version.
 
 Branches: `main` is live. `mobile-ios` was used to build the iPhone layout and is currently identical to `main`.
 
@@ -40,7 +40,8 @@ Branches: `main` is live. `mobile-ios` was used to build the iPhone layout and i
 - **Players**: YouTube IFrame API (`ytP`) or a local `<video>` (`LOCAL` adapter) behind one interface used through the `player` variable: `getCurrentTime`, `seekTo`, `playVideo`, `pauseVideo`, `getPlayerState`, `setPlaybackRate`.
 - **Highlighting**: active line = gold fill, bar and a NOW tag; selected line = blue border and a SELECTED tag; other lines fade. Played/selected lines are always scrolled to the middle of the view (inside the transcript box only — never scroll the page).
 - **Cursor**: a text cursor moves through the active line in reading order; its position is estimated by syllable (vowel groups) with short pauses at punctuation; words already reached turn gold. It is an estimate — subtitles only give line timings. **No word-by-word playback** (tried and dropped).
-- **Word card**: Latin spelling, dictionary form, meaning, approximate suffix breakdown (e.g. оч + оо + гүй), "show this line in English", Save to My words.
+- **Word card**: Latin spelling, dictionary form, meaning, approximate suffix breakdown (e.g. оч + оо + гүй), "show this line in English", Edit this line, Save to My words.
+- **Editing a line** (`editLine` / `endEdit`): "Edit this line" on the word card turns that line's Mongolian into a text box in place, with the cursor right after the word that opened the card, and pauses playback. Enter or Save keeps it, Esc or Cancel drops it. The first edit keeps the file's text in `l.orig` ("Restore original"). Translations are cached by line text, so an edited line is translated again. Touches inside `.edit` are ignored by the phone gesture handlers. Text only for now (no timing, split or merge).
 - **Translation**: MyMemory by default (free, CORS, ~5k chars/day per visitor, 50k with an email). Optional: the visitor's own Claude API key, called from the browser with `anthropic-dangerous-direct-browser-access`, models `claude-haiku-5-5` / `claude-sonnet-5-5`, for exact breakdowns and slang/joke notes.
 
 ### Desktop keyboard (number pad)
