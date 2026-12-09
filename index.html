@@ -79,6 +79,15 @@ nav button[aria-selected=true]{background:var(--gold);color:#1a1400;border-color
 .en i{color:var(--mute);font-size:14px;display:block}
 .en ul{margin:4px 0 0;padding-left:18px;color:var(--mute);font-size:14px}
 .trb{align-self:start;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--mute);font-size:13px}
+.w.spk{background:rgba(246,180,14,.28);box-shadow:0 0 0 2px rgba(246,180,14,.28)}
+.keys{margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.pad span{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:13px;color:var(--mute);min-height:54px}
+.pad .z{grid-column:1/3}
+kbd{display:inline-block;min-width:22px;padding:1px 6px;margin-right:6px;border-radius:5px;border:1px solid var(--gold);color:var(--gold);font:600 13px/1.5 Rubik,sans-serif;text-align:center}
+.toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:var(--gold);color:#1a1400;font-weight:600;padding:8px 16px;border-radius:20px;z-index:40;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.toast[hidden]{display:none}
+@media (hover:none){#cKeys,.keys{display:none!important}}
 .empty{background:var(--card);border-radius:14px;padding:18px;border:1px dashed var(--line)}
 @media(max-width:860px){
   .watch{grid-template-columns:minmax(0,1fr);gap:0;padding:0}
@@ -102,11 +111,23 @@ nav button[aria-selected=true]{background:var(--gold);color:#1a1400;border-color
         <button class="chip" id="cPrev" aria-label="Previous line">◀ Line</button>
         <button class="chip gold" id="cRep" aria-label="Replay this line">↺ Replay</button>
         <button class="chip" id="cNext" aria-label="Next line">Line ▶</button>
-        <button class="chip" id="cPause" aria-pressed="false">Pause each line</button>
+        <button class="chip" id="cPause" aria-pressed="true">Pause each line</button>
+        <button class="chip" id="cRepN" aria-pressed="false">Repeat 1×</button>
         <select id="cRate" aria-label="Speed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option></select>
         <button class="chip" id="cLat" aria-pressed="false">Latin</button>
         <button class="chip" id="cEn" aria-pressed="false">English</button>
         <button class="chip" id="cAll">Translate all</button>
+        <button class="chip" id="cKeys" aria-pressed="false" aria-controls="keys">⌨ Keys</button>
+      </div>
+      <div class="keys" id="keys" hidden>
+        <p class="note" style="margin-bottom:8px">Number pad</p>
+        <div class="pad">
+          <span><kbd>7</kbd></span><span><kbd>8</kbd>Pause each line on/off</span><span><kbd>9</kbd></span>
+          <span><kbd>4</kbd>Last sentence</span><span><kbd>5</kbd>This sentence</span><span><kbd>6</kbd>Next sentence</span>
+          <span><kbd>1</kbd>Last word</span><span><kbd>2</kbd>This word</span><span><kbd>3</kbd>Next word</span>
+          <span class="z"><kbd>0</kbd>Repeat the sentence just spoken</span>
+        </div>
+        <p class="note" style="margin-top:10px"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> above the letters: play each sentence or word 1×, 2× or 3×. <kbd>Space</kbd> play/pause · <kbd>←</kbd> <kbd>→</kbd> sentences · <kbd>?</kbd> this list. Word timing is estimated from the line's length.</p>
       </div>
       <div class="cur" id="cur"><p class="note">The line being spoken shows here.</p></div>
     </section>
@@ -133,6 +154,7 @@ nav button[aria-selected=true]{background:var(--gold);color:#1a1400;border-color
 @media(max-width:860px){.gl{left:8px;right:8px;bottom:8px;width:auto;max-height:58vh}}
 </style>
 <aside class="gl" id="gloss" hidden aria-live="polite"></aside>
+<div class="toast" id="toast" role="status" hidden></div>
 
 <style>
 .pane{padding:20px max(4vw,12px);max-width:1100px;margin:0 auto}
