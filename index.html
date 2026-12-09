@@ -211,6 +211,8 @@ ol.steps li{margin-bottom:6px}
     <div class="card">
       <h3 style="font-size:21px">Backup</h3>
       <p class="note" style="margin:6px 0 10px">Copy your lessons, words and translations as text, then paste it here on another device.</p>
+      <div class="row" style="justify-content:start"><button class="chip gold" type="button" id="bFile">Download backup file</button><label class="chip" style="margin:0;color:var(--ink);font-size:16px">Restore from file<input type="file" id="bIn" accept=".json,application/json" hidden></label></div>
+      <p class="note" style="margin:10px 0">Your lessons and words are private to this browser — no one else can see them. Safari may clear site data after a week without a visit, so keep a backup file, or add this site to your Home Screen (Share → Add to Home Screen).</p>
       <div class="row" style="justify-content:start"><button class="chip" type="button" id="bCopy">Copy backup</button><button class="chip" type="button" id="bLoad">Restore pasted backup</button></div>
       <textarea id="bText" style="min-height:100px;margin-top:10px" placeholder="Paste a backup here"></textarea>
       <p class="note" id="bMsg"></p>

@@ -361,6 +361,18 @@ $('#bCopy').onclick = () => {
   const t = JSON.stringify({ lessons, deck, cache });
   navigator.clipboard.writeText(t).then(() => { $('#bMsg').textContent = 'Copied — paste it somewhere safe.'; }).catch(() => { $('#bText').value = t; $('#bMsg').textContent = 'Copy blocked — the backup is in the box; select and copy it.'; });
 };
+function restore(txt, out) {
+  try { const d = JSON.parse(txt); if (!Array.isArray(d.lessons)) throw 0; lessons = d.lessons.length ? d.lessons : lessons; deck = d.deck || []; Object.assign(cache, d.cache || {}); cur = 0; save(); render(); showVideo(); renderWords(); out.textContent = `Restored ${d.lessons.length} lessons and ${deck.length} words.`; }
+  catch (e) { out.textContent = 'That doesn’t look like a backup from this app.'; }
+}
+$('#bFile').onclick = () => {
+  const blob = new Blob([JSON.stringify({ app: 'standup-mongolian', saved: new Date().toISOString(), lessons, deck, cache })], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  const d = new Date(); a.download = `standup-mongolian-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  $('#bMsg').textContent = 'Backup file saved — on iPhone it’s in Files → Downloads.';
+};
+$('#bIn').onchange = async e => { const f = e.target.files[0]; if (f) restore(await f.text(), $('#bMsg')); e.target.value = ''; };
 $('#bLoad').onclick = () => {
   try { const d = JSON.parse($('#bText').value); if (!Array.isArray(d.lessons)) throw 0; lessons = d.lessons; deck = d.deck || []; Object.assign(cache, d.cache || {}); cur = 0; save(); render(); showVideo(); renderWords(); $('#bMsg').textContent = 'Restored.'; }
   catch (e) { $('#bMsg').textContent = 'That doesn’t look like a backup from this app.'; }
@@ -370,4 +382,5 @@ $('#bLoad').onclick = () => {
 const hashV = ytId(location.hash.slice(1));
 if (hashV) { const i = lessons.findIndex(l => l.yt === hashV); if (i >= 0) cur = i; else { tab('add'); $('#aUrl').value = 'https://www.youtube.com/watch?v=' + hashV; } }
 render(); showVideo(); renderWords();
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 })();
