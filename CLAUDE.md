@@ -1,0 +1,94 @@
+# Stand-up Mongolian
+
+Learn Mongolian (Cyrillic) by watching stand-up comedy — starting with UB Comedy Club on YouTube — with the video playing beside an interactive transcript built from Mongolian subtitles.
+
+- Live site: https://lightbulbly.github.io/standup-mongolian/ (GitHub Pages, `main` branch, root folder)
+- Repo: https://github.com/Lightbulbly/standup-mongolian
+- Earlier prototype (a Claude page, no embedded video, has a caption-grabber bookmarklet): https://claude.ai/artifact/9Awuu5bUx2Mh5KfsV3x6Hm
+
+## How the code is laid out
+
+Plain static site. No framework, no build step, no package.json.
+
+| File | What it holds |
+|---|---|
+| `index.html` | All markup and CSS. Desktop styles first; the phone layout is the `@media (max-width:860px)` block near the end of the file, placed last so it wins over earlier rules. |
+| `app.js` | All app logic, in one IIFE: state and storage, subtitle parsing, translation, players, line sync, cursor, word cards, flashcards, keyboard and touch controls, add/settings/backup. |
+| `mongolian.js` | `window.MN`: Cyrillic→Latin transliteration, a small lexicon, and an approximate rule-based suffix splitter (`analyze(word)`). |
+| `manifest.json`, `icons/` | Home Screen web app (PWA) manifest and icons. |
+| `tests/` | Playwright browser tests (see below). |
+
+**Every change to `app.js` or `mongolian.js` must bump the `?v=N` query on their `<script>` tags in `index.html`** (currently `v=22`) — GitHub Pages caches scripts and phones otherwise keep the old version.
+
+Branches: `main` is live. `mobile-ios` was used to build the iPhone layout and is currently identical to `main`.
+
+## Data (all in the visitor's own browser — nothing is shared or uploaded)
+
+- `localStorage`: `sm.lessons` (lessons: `{id, title, yt, local?, lines:[{t, e, mn}]}`), `sm.cache` (translations; keys `l:<line>` and `w:<line>|<word>`), `sm.deck` (saved words + spaced-repetition fields), `sm.set` (MyMemory email, optional Claude key + model), `sm.ui` (toggles, repeat count, speed), `sm.cur`.
+- IndexedDB `standup-mongolian` → store `videos`: local video/audio files keyed by lesson id.
+- Backup: Settings → download/restore a JSON file (videos are not included; a lesson whose video is missing asks for the file again).
+- `navigator.storage.persist()` is requested; Safari may still clear data after 7 days without a visit unless the app is on the Home Screen.
+
+## Core behaviour (decided — keep it this way unless asked)
+
+- **A line runs from its timestamp to the next timestamp.** The subtitle file's own end times are ignored (they often overlap or stop early).
+- **Sync loop** every 50 ms. If playback crossed into the next line between checks, pause and step back to the boundary. "Pause each line" is **on by default**.
+- **Repeat count** 1–9 or ∞ (`ui.rep`, 0 = loop).
+- **Players**: YouTube IFrame API (`ytP`) or a local `<video>` (`LOCAL` adapter) behind one interface used through the `player` variable: `getCurrentTime`, `seekTo`, `playVideo`, `pauseVideo`, `getPlayerState`, `setPlaybackRate`.
+- **Highlighting**: active line = gold fill, bar and a NOW tag; selected line = blue border and a SELECTED tag; other lines fade. Played/selected lines are always scrolled to the middle of the view (inside the transcript box only — never scroll the page).
+- **Cursor**: a text cursor moves through the active line in reading order; its position is estimated by syllable (vowel groups) with short pauses at punctuation; words already reached turn gold. It is an estimate — subtitles only give line timings. **No word-by-word playback** (tried and dropped).
+- **Word card**: Latin spelling, dictionary form, meaning, approximate suffix breakdown (e.g. оч + оо + гүй), "show this line in English", Save to My words.
+- **Translation**: MyMemory by default (free, CORS, ~5k chars/day per visitor, 50k with an email). Optional: the visitor's own Claude API key, called from the browser with `anthropic-dangerous-direct-browser-access`, models `claude-haiku-5-5` / `claude-sonnet-5-5`, for exact breakdowns and slang/joke notes.
+
+### Desktop keyboard (number pad)
+
+| Key | Action |
+|---|---|
+| 5 / 2 | Move the selection up / down (doesn't play) |
+| Enter | Play the selected line (it becomes active) |
+| 0 | Play / pause |
+| 1 | Repeat the active line · double-tap: previous line |
+| 3 / 4 | Next / previous line |
+| 6 | English for the selected line |
+| 7 | Selection back to the active line |
+| 8 | Pause-each-line on/off |
+| 9 | Replay the active line slowly (0.6×) |
+| Shift + 1…9 / Shift + 0 | Play each line that many times / loop |
+
+Laptop fallbacks: ↑ ↓ select, Enter play, R repeat, ← → previous/next, Space play/pause, `?` key guide. Plain top-row digits do nothing.
+
+### iPhone (≤860 px) — Home Screen web app, gestures only
+
+Layout, top to bottom: header (lesson picker, Words, ＋ Add, ⋯ More) → video (tap to play/pause) → status chips (line n/N, pause each line, repeat, speed) → transcript.
+
+| Gesture | Action |
+|---|---|
+| Scroll the transcript | Highlights the line in the middle |
+| Tap a line | Play it |
+| Tap the playing line | Pause; tap again resumes (or replays if the line had finished) |
+| Double-tap a line | Repeat from the start |
+| Hold a word (450 ms) | Word card (bottom sheet) |
+
+Sheets (word card, More, Words, Add, Settings) slide up and close with a swipe down or a tap on the dimmed area. Landscape puts the video and transcript side by side. There are deliberately **no buttons in the lower half of the screen**. On iPhone the very first YouTube play may need one tap on the video itself.
+
+## Product decisions
+
+- **No bundled or shared subtitles.** The UB Comedy Club subtitles are their copyrighted text, so each user brings their own `.srt` (e.g. from downsub.com). Lessons stay personal to each browser. A shared list of video *links* (no subtitle text) would be fine.
+- **Captions can't be auto-fetched** from a static page: YouTube blocks timedtext without its player's token and the page can't call YouTube anyway.
+- **iPhone first as a Home Screen web app.** An App Store version would wrap this same site (e.g. Capacitor) — needs a Mac with Xcode and an Apple Developer account. Android after that.
+- The owner prefers to see a proposed layout/plan before big UI changes.
+
+## Testing
+
+```bash
+pip install playwright && python -m playwright install chromium   # ffmpeg is needed for the local-video test
+python tests/run_all.py            # or run tests/test_desktop.py, test_phone.py, test_local_video.py
+```
+
+The tests serve the repo locally and drive Chromium. YouTube can't play in a headless browser, so `tests/helpers.py` swaps in a fake YouTube player that logs every `seek` and `pause` into `window.__log`. Phone tests use Playwright's iPhone 13 emulation (Chromium engine, not real Safari). Screenshots go to `tests/out/` (git-ignored).
+
+Not yet verified: a real iPhone / Safari, real YouTube playback with line sync, whether holding a word triggers iOS text selection.
+
+## Ideas backlog
+
+Known-word tracking (LingQ-style), joke-breakdown cards, shadowing (record yourself and compare), daily one-liners, shared video-link list, App Store wrapper, Android.

@@ -11,4 +11,6 @@ Learn Mongolian by watching stand-up comedy on YouTube with an interactive Cyril
 
 Subtitles are never bundled with the app — each person brings their own.
 
-Plain static site: `index.html`, `app.js`, `mongolian.js`. No build step.
+Plain static site: `index.html`, `app.js`, `mongolian.js`. No build step. Works as a Home Screen app on iPhone, and plays your own video files too.
+
+Tests: `python tests/run_all.py` (Playwright). Project notes for contributors and Claude Code: [CLAUDE.md](CLAUDE.md).
