@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Stand-up Mongolian — learn Mongolian with comedy</title>
+<meta name="description" content="Watch Mongolian stand-up on YouTube with an interactive Cyrillic transcript. Paste an SRT, tap any word for its meaning and suffix breakdown, tap a line for the English.">
+<meta name="theme-color" content="#0a1446">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;800&family=Noto+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Stage night: curtain blue, spotlight gold, mic red. Video up top, transcript as the set list. */
+:root{color-scheme:dark;--bg:#0a1446;--bg2:#101d5e;--card:#16246e;--line:#2a3a8c;--ink:#f3f1ea;--mute:#b5bbd9;--gold:#f6b40e;--red:#e0342a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans",system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
+h1,h2,h3{font-family:Rubik,"Noto Sans",sans-serif;line-height:1.08;margin:0;text-wrap:balance}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--gold)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+.chip{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg2);display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--ink);white-space:nowrap}
+.chip[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+.chip.go{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+.chip.gold{background:var(--gold);border-color:var(--gold);color:#1a1400;font-weight:600}
+.note{font-size:13px;color:var(--mute);margin:0}
+input,textarea,select{width:100%;font-size:16px;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);min-height:44px}
+label{display:block;font-size:14px;color:var(--mute);margin:14px 0 6px}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--gold);border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(1turn)}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:repeating-linear-gradient(90deg,#0c1a63 0 22px,#0a1552 22px 44px);border-bottom:4px solid var(--gold);padding:12px max(4vw,12px);padding-top:max(12px,env(safe-area-inset-top));display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+header h1{font-size:clamp(22px,3.4vw,32px);font-weight:800;margin-right:auto}
+header h1 span{color:var(--gold)}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+nav button{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:rgba(10,20,70,.8)}
+nav button[aria-selected=true]{background:var(--gold);color:#1a1400;border-color:var(--gold);font-weight:600}
+</style>
+<header>
+  <h1>Stand-up <span>Mongolian</span></h1>
+  <nav role="tablist">
+    <button role="tab" data-tab="watch" aria-selected="true">Watch</button>
+    <button role="tab" data-tab="words" aria-selected="false">My words <span id="dueBadge"></span></button>
+    <button role="tab" data-tab="add" aria-selected="false">Add video</button>
+    <button role="tab" data-tab="settings" aria-selected="false" aria-label="Settings">⚙︎</button>
+  </nav>
+</header>
+
+<style>
+.watch{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;padding:16px max(4vw,12px);align-items:start}
+.vid{position:sticky;top:12px}
+.frame{position:relative;aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+.frame>div,.frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.ph{display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;color:var(--mute);background:radial-gradient(ellipse at 50% 0,rgba(246,180,14,.25),transparent 70%),#0b1452}
+.ctl{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.ctl .chip{min-height:40px;padding:0 12px;font-size:14px}
+.ctl select{width:auto;min-height:40px;padding:0 10px;font-size:14px}
+.ttl{display:flex;gap:8px;align-items:center;margin-top:12px}
+.ttl h2{font-size:clamp(18px,2.4vw,24px);margin-right:auto}
+.ttl select{width:auto;max-width:55%}
+.cur{margin-top:12px;background:var(--card);border-radius:12px;padding:12px 14px;border:1px solid var(--line);min-height:64px}
+.cur .mn{font-size:20px}
+.tr{max-height:calc(100vh - 140px);overflow:auto;padding-right:4px;scroll-behavior:smooth}
+.ln{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:2px 10px;padding:10px 8px;border-top:1px solid var(--line);border-radius:8px}
+.ln.on{background:rgba(246,180,14,.12);box-shadow:inset 3px 0 0 var(--gold)}
+.ts{color:var(--gold);font-size:13px;padding-top:5px;border:0;background:none;text-align:left;white-space:nowrap}
+.mn{margin:0;font-size:19px;line-height:1.7}
+.w{border:0;background:none;padding:0 1px;border-radius:4px;font:inherit;color:inherit;border-bottom:1px dotted rgba(246,180,14,.5)}
+.w:hover{background:rgba(246,180,14,.15)}
+.w.sel{background:var(--gold);color:#1a1400}
+.w.saved{border-bottom:2px solid var(--gold)}
+.lat{margin:0;color:var(--mute);font-size:14px;font-style:italic}
+.en{margin:4px 0 0;color:#ffe6a6;font-size:15px}
+.en i{color:var(--mute);font-size:14px;display:block}
+.en ul{margin:4px 0 0;padding-left:18px;color:var(--mute);font-size:14px}
+.trb{align-self:start;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--mute);font-size:13px}
+.empty{background:var(--card);border-radius:14px;padding:18px;border:1px dashed var(--line)}
+@media(max-width:860px){
+  .watch{grid-template-columns:minmax(0,1fr);gap:0;padding:0}
+  .vid{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 10px 6px;box-shadow:0 10px 20px rgba(0,0,0,.35)}
+  .frame{border-radius:10px}
+  .cur{display:none}
+  .ttl{margin-top:8px}
+  .ttl h2{display:none}
+  .ttl select{max-width:none;min-height:40px;padding:6px 10px}
+  .tr{max-height:none;overflow:visible;padding:0 10px 40vh}
+  .ln{grid-template-columns:minmax(0,1fr) auto}
+  .ts{grid-column:1/-1;padding:0}
+}
+</style>
+<main id="tab-watch">
+  <div class="watch">
+    <section class="vid">
+      <div class="frame" id="frame"><div class="ph" id="ph">Paste a YouTube link and subtitles on the Add video tab to watch along.</div><div id="yt" hidden></div></div>
+      <div class="ttl"><h2 id="vTitle"></h2><select id="pick" aria-label="Choose a lesson"></select></div>
+      <div class="ctl">
+        <button class="chip" id="cPrev" aria-label="Previous line">◀ Line</button>
+        <button class="chip gold" id="cRep" aria-label="Replay this line">↺ Replay</button>
+        <button class="chip" id="cNext" aria-label="Next line">Line ▶</button>
+        <button class="chip" id="cPause" aria-pressed="false">Pause each line</button>
+        <select id="cRate" aria-label="Speed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option></select>
+        <button class="chip" id="cLat" aria-pressed="false">Latin</button>
+        <button class="chip" id="cEn" aria-pressed="false">English</button>
+        <button class="chip" id="cAll">Translate all</button>
+      </div>
+      <div class="cur" id="cur"><p class="note">The line being spoken shows here.</p></div>
+    </section>
+    <section class="tr" id="tr"></section>
+  </div>
+</main>
+
+<style>
+.gl{position:fixed;right:16px;bottom:16px;width:min(380px,calc(100vw - 20px));max-height:70vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.55);z-index:30}
+.gl[hidden]{display:none}
+.gl h3{font-size:30px;color:var(--gold);font-weight:800;padding-right:40px}
+.gl .x{position:absolute;top:6px;right:6px;width:44px;height:44px;border:0;background:none;color:var(--mute);font-size:26px}
+.gl .sub{color:var(--mute);font-size:14px;margin:2px 0 10px}
+.gl .mean{font-size:18px;margin:0 0 10px}
+.gl h4{margin:12px 0 6px;font-size:13px;color:var(--mute);font-weight:600}
+.parts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.parts span{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:14px}
+.parts b{color:var(--gold);font-weight:600;margin-right:4px}
+.parts i{color:var(--mute)}
+.gl .ctx{font-size:14px;color:var(--mute);border-left:3px solid var(--gold);padding-left:10px;margin:12px 0}
+.gl .links{display:flex;gap:12px;flex-wrap:wrap;font-size:14px;margin:8px 0 12px}
+.gl .save{width:100%;min-height:44px;border-radius:10px;border:0;background:var(--gold);color:#1a1400;font-weight:600}
+.gl .save[disabled]{opacity:.6}
+@media(max-width:860px){.gl{left:8px;right:8px;bottom:8px;width:auto;max-height:58vh}}
+</style>
+<aside class="gl" id="gloss" hidden aria-live="polite"></aside>
+
+<style>
+.pane{padding:20px max(4vw,12px);max-width:1100px;margin:0 auto}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:800px){.two{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.flash{min-height:260px;display:flex;flex-direction:column;justify-content:center;text-align:center;gap:10px}
+.flash .big{font-family:Rubik,sans-serif;font-size:clamp(34px,6vw,48px);font-weight:800;color:var(--gold)}
+.row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.wl{list-style:none;margin:0;padding:0}
+.wl li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:10px 0;border-top:1px solid var(--line)}
+.wl b{font-size:19px}
+.wl small{color:var(--mute);grid-column:1}
+.wl button{grid-row:1/3;grid-column:2;align-self:center;width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:none;color:var(--mute)}
+textarea{min-height:200px;resize:vertical}
+ol.steps{padding-left:20px;margin:8px 0}
+ol.steps li{margin-bottom:6px}
+.lib li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center}
+.lib li button{grid-row:auto;grid-column:auto}
+</style>
+<section id="tab-words" class="pane" hidden>
+  <div class="two">
+    <div class="card flash" id="flash"></div>
+    <div><h2 style="font-size:26px;margin-bottom:6px">Saved words</h2><p class="note">Kept in this browser. Settings has a backup to move them.</p><ul class="wl" id="wlist"></ul></div>
+  </div>
+</section>
+
+<section id="tab-add" class="pane" hidden>
+  <div class="two">
+    <form class="card" id="addForm">
+      <h2 style="font-size:26px">Add a video</h2>
+      <label for="aUrl">YouTube link</label>
+      <input id="aUrl" inputmode="url" placeholder="https://www.youtube.com/watch?v=…">
+      <label for="aTitle">Title (optional)</label>
+      <input id="aTitle" placeholder="Comedian — bit name">
+      <label for="aText">Mongolian subtitles</label>
+      <textarea id="aText" placeholder="Paste an .srt or .vtt file, or YouTube's transcript text"></textarea>
+      <label for="aFile">…or choose subtitle files</label>
+      <input type="file" id="aFile" accept=".srt,.vtt,.txt,text/plain" multiple>
+      <p class="note" id="aMsg" style="margin:10px 0"></p>
+      <button class="chip go" style="width:100%;justify-content:center">Start watching</button>
+    </form>
+    <div>
+      <div class="card">
+        <h3 style="font-size:21px">Where to get Mongolian subtitles</h3>
+        <ol class="steps">
+          <li>Copy the video's link (YouTube app: <b>Share → Copy link</b>).</li>
+          <li>Paste it into a subtitle downloader site such as <a href="https://downsub.com" target="_blank" rel="noopener">DownSub</a> and download the <b>Mongolian</b> SRT. If Mongolian isn't listed, the video has none.</li>
+          <li>Come back here, paste the link above and choose the .srt file.</li>
+        </ol>
+        <p class="note">Downloader sites carry ads — ignore pop-ups and don't install anything. Choosing several .srt files makes several lessons; a YouTube ID in the file name like <code>[dQw4w9WgXcQ]</code> links each to its video.</p>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <h3 style="font-size:21px">Your lessons</h3>
+        <ul class="wl lib" id="libList"></ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="tab-settings" class="pane" hidden>
+  <div class="two">
+    <form class="card" id="setForm">
+      <h2 style="font-size:26px">Translations</h2>
+      <p class="note" style="margin-top:6px">Word and line translations come from the free MyMemory service: about 5,000 characters a day, or 50,000 if you add an email. The suffix breakdown is built in and approximate.</p>
+      <label for="sEmail">Email for MyMemory (optional, raises the daily limit)</label>
+      <input id="sEmail" type="email" autocomplete="email" placeholder="you@example.com">
+      <label for="sKey">Claude API key (optional, for exact grammar breakdowns and joke notes)</label>
+      <input id="sKey" type="password" autocomplete="off" placeholder="sk-ant-…">
+      <label for="sModel">Claude model</label>
+      <select id="sModel"><option value="claude-haiku-5-5">Haiku 5.5 — fast, cheapest</option><option value="claude-sonnet-5-5">Sonnet 5.5 — best quality</option></select>
+      <p class="note" style="margin-top:10px">Your key stays in this browser and is sent only to Anthropic. Get one at <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a>; usage is billed to your account.</p>
+      <p class="note" id="sMsg" style="margin:10px 0"></p>
+      <div class="row" style="justify-content:start"><button class="chip gold">Save</button><button class="chip" type="button" id="sClear">Remove key</button></div>
+    </form>
+    <div class="card">
+      <h3 style="font-size:21px">Backup</h3>
+      <p class="note" style="margin:6px 0 10px">Copy your lessons, words and translations as text, then paste it here on another device.</p>
+      <div class="row" style="justify-content:start"><button class="chip" type="button" id="bCopy">Copy backup</button><button class="chip" type="button" id="bLoad">Restore pasted backup</button></div>
+      <textarea id="bText" style="min-height:100px;margin-top:10px" placeholder="Paste a backup here"></textarea>
+      <p class="note" id="bMsg"></p>
+    </div>
+  </div>
+</section>
+
+<script src="mongolian.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

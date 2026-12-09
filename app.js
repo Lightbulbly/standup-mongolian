@@ -1,0 +1,373 @@
+(() => {
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+const { lat, analyze } = window.MN;
+const WRE = /([A-Za-zА-ЯЁӨҮа-яёөү0-9]+(?:[-'][A-Za-zА-ЯЁӨҮа-яёөү0-9]+)*)/;
+const CYR = /[А-ЯЁӨҮа-яёөү]/;
+const fmt = t => { t = Math.floor(t || 0); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
+
+/* ---------- sample lesson (written for this app, no video) ---------- */
+const SAMPLE = { id: 'sample', title: 'Sample bit — Traffic in UB', yt: '', sample: true, lines: [
+  { t: 0, e: 4, mn: 'Сайн байцгаана уу! Намайг Болд гэдэг.' },
+  { t: 4, e: 10, mn: 'Би Улаанбаатарт амьдардаг, тиймээс би түгжрэлд амьдардаг гэсэн үг.' },
+  { t: 10, e: 15, mn: 'Өглөө ажилдаа явахаар гарсан, орой нь гэртээ хүрсэн.' },
+  { t: 15, e: 18, mn: 'Ажил дээрээ огт очоогүй.' },
+  { t: 18, e: 24, mn: 'Ээж минь "Хүүхэд минь, чи хэзээ гэрлэх вэ?" гэж асуудаг.' },
+  { t: 24, e: 29, mn: 'Би "Ээжээ, эхлээд машинаасаа буучихъя" гэсэн.' }] };
+const SAMPLE_EN = ['Hello everyone! My name is Bold.', 'I live in Ulaanbaatar — which means I live in traffic.', 'I left for work in the morning and got home in the evening.', 'Never actually made it to work.', 'My mom keeps asking, "My child, when are you getting married?"', 'I said, "Mom, let me get out of the car first."'];
+
+/* ---------- state ---------- */
+let lessons = LS.get('sm.lessons', null) || [JSON.parse(JSON.stringify(SAMPLE))];
+const cache = LS.get('sm.cache', {});
+SAMPLE.lines.forEach((l, i) => { if (!cache['l:' + l.mn]) cache['l:' + l.mn] = { en: SAMPLE_EN[i], lit: '', notes: [], src: 'sample' }; });
+let deck = LS.get('sm.deck', []);
+const set = Object.assign({ email: '', key: '', model: 'claude-haiku-5-5' }, LS.get('sm.set', {}));
+const ui = Object.assign({ lat: false, en: false, pause: false, rate: 1 }, LS.get('sm.ui', {}));
+let cur = Math.max(0, lessons.findIndex(l => l.id === LS.get('sm.cur', '')));
+const save = () => { LS.set('sm.lessons', lessons); LS.set('sm.cache', cache); LS.set('sm.deck', deck); LS.set('sm.set', set); LS.set('sm.ui', ui); LS.set('sm.cur', lessons[cur] && lessons[cur].id); };
+const L = () => lessons[cur];
+
+/* ---------- parsing subtitles ---------- */
+function parse(text) {
+  const out = []; let t = null, e = null, lastT;
+  const sec = s => s.split(':').reduce((a, b) => a * 60 + (+b), 0);
+  for (let s of String(text).replace(/\r/g, '').replace(/^﻿/, '').split('\n')) {
+    s = s.trim(); let m;
+    if (!s || /^#SUMONGOL /.test(s) || /^WEBVTT/.test(s) || /^(NOTE|Kind:|Language:|STYLE|REGION)/.test(s) || /^\d+$/.test(s)) continue;
+    if (/^\d+\s+(seconds?|minutes?|hours?)/i.test(s)) continue;
+    if ((m = s.match(/^((?:\d+:)?\d{1,2}:\d{2})[,.](\d{1,3})\s*-->\s*((?:\d+:)?\d{1,2}:\d{2})[,.](\d{1,3})/))) {
+      t = sec(m[1]) + (+m[2].padEnd(3, '0')) / 1000; e = sec(m[3]) + (+m[4].padEnd(3, '0')) / 1000; continue;
+    }
+    if (/^(\d{1,2}:)?\d{1,2}:\d{2}$/.test(s)) { t = sec(s); e = null; continue; }
+    if ((m = s.match(/^((?:\d{1,2}:)?\d{1,2}:\d{2})\s+(.+)$/))) { t = sec(m[1]); e = null; s = m[2]; }
+    s = s.replace(/<[^>]+>/g, '').replace(/\{[^}]*\}/g, '').replace(/\[[^\]]*\]/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!s) continue;
+    const last = out[out.length - 1];
+    if (last && last.mn === s) { if (e != null) last.e = e; continue; }
+    if (last && t != null && lastT === t && last.mn.length < 200) last.mn += ' ' + s;
+    else out.push({ t, e, mn: s });
+    lastT = t;
+  }
+  for (let i = 0; i < out.length; i++) if (out[i].e == null && out[i + 1] && out[i + 1].t != null) out[i].e = out[i + 1].t;
+  return out;
+}
+const ytId = u => (String(u).match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/) || String(u).match(/\[([\w-]{11})\]/) || String(u).match(/^([\w-]{11})$/) || [])[1] || '';
+
+/* ---------- translation providers ---------- */
+const decode = s => { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; };
+async function memory(q) {
+  q = q.slice(0, 240);
+  const u = 'https://api.mymemory.translated.net/get?langpair=mn|en&q=' + encodeURIComponent(q) + (set.email ? '&de=' + encodeURIComponent(set.email) : '');
+  const r = await fetch(u); const j = await r.json();
+  const txt = decode((j.responseData && j.responseData.translatedText) || '');
+  if (+j.responseStatus === 429 || /MYMEMORY WARNING|QUOTA/i.test(txt)) throw new Error('quota');
+  if (+j.responseStatus !== 200 || !txt) throw new Error('mymemory');
+  return txt;
+}
+async function claude(prompt, max) {
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': set.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    body: JSON.stringify({ model: set.model, max_tokens: max || 900, messages: [{ role: 'user', content: prompt }] })
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error && j.error.message) || ('Claude error ' + r.status));
+  const t = (j.content || []).map(c => c.text || '').join('');
+  const a = Math.min(...['{', '['].map(c => { const i = t.indexOf(c); return i < 0 ? 1e9 : i; }));
+  return JSON.parse(t.slice(a, Math.max(t.lastIndexOf('}'), t.lastIndexOf(']')) + 1));
+}
+const errText = e => e && e.message === 'quota' ? 'Free translation limit reached for today. Add an email or a Claude key in Settings.' : e && /api key|authentication|401/i.test(e.message) ? 'Your Claude key was refused — check it in Settings.' : 'Couldn’t translate right now — check your connection and try again.';
+const TUTOR = 'You are a Mongolian (Khalkha, Cyrillic) tutor for an English speaker learning from stand-up comedy.';
+
+/* ---------- YouTube player ---------- */
+let player = null, ready = false, apiReady = false, wantId = '';
+window.onYouTubeIframeAPIReady = () => { apiReady = true; if (wantId) makePlayer(wantId); };
+(function loadApi() { const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s); })();
+function makePlayer(id) {
+  $('#ph').hidden = true; $('#yt').hidden = false;
+  if (player && ready) { player.cueVideoById(id); return; }
+  if (player) return;
+  player = new YT.Player('yt', {
+    videoId: id, playerVars: { playsinline: 1, rel: 0, modestbranding: 1, cc_load_policy: 0 },
+    events: { onReady: () => { ready = true; try { player.setPlaybackRate(ui.rate); } catch (e) {} }, onStateChange: onState }
+  });
+}
+function showVideo() {
+  const v = L();
+  if (!v.yt) { $('#ph').hidden = false; $('#yt').hidden = true; if (ready) try { player.pauseVideo(); } catch (e) {} $('#ph').textContent = v.sample ? 'This sample has no video — tap the lines below to try it. Add a real set on the Add video tab.' : 'No YouTube link for this lesson — add one on the Add video tab.'; return; }
+  wantId = v.yt;
+  if (apiReady) makePlayer(v.yt); else { $('#ph').hidden = false; $('#ph').textContent = 'Loading the video…'; }
+}
+const now = () => { try { return ready ? player.getCurrentTime() : 0; } catch (e) { return 0; } };
+const playing = () => { try { return ready && player.getPlayerState() === 1; } catch (e) { return false; } };
+function seek(t, play) { if (!ready) return; player.seekTo(Math.max(0, t), true); if (play) player.playVideo(); }
+
+/* ---------- sync ---------- */
+let active = -1, pausedFor = -1, lastUserScroll = 0, stopAt = null;
+function lineAt(t) {
+  const ls = L().lines; let lo = 0, hi = ls.length - 1, ans = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if ((ls[m].t ?? 0) <= t + 0.15) { ans = m; lo = m + 1; } else hi = m - 1; }
+  return ans;
+}
+const endOf = i => { const ls = L().lines; return ls[i].e ?? (ls[i + 1] ? ls[i + 1].t : Infinity); };
+function onState(ev) {
+  if (ev.data === 1 && pausedFor === active) pausedFor = -2;
+  try { const d = player.getVideoData(), v = L(); if (d && d.title && v.yt === d.video_id && (v.title === 'YouTube video' || v.title === 'Untitled set')) { v.title = d.title; save(); $('#vTitle').textContent = v.title; renderPick(); renderLib(); } } catch (e) {}
+}
+setInterval(() => {
+  if (!ready || !L().yt) return;
+  const t = now();
+  if (stopAt != null && t >= stopAt) { player.pauseVideo(); stopAt = null; }
+  if (ui.pause && playing() && active >= 0 && pausedFor !== -2 && pausedFor !== active && t >= endOf(active) - 0.08) { player.pauseVideo(); pausedFor = active; return; }
+  const i = lineAt(t);
+  if (i !== active) { if (pausedFor === -2) pausedFor = -1; setActive(i, playing()); }
+}, 150);
+function setActive(i, follow) {
+  document.querySelectorAll('.ln.on').forEach(x => x.classList.remove('on'));
+  active = i;
+  const el = $('#ln' + i);
+  if (el) { el.classList.add('on'); if (follow && Date.now() - lastUserScroll > 3000) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  const l = L().lines[i];
+  $('#cur').innerHTML = l ? `<p class="mn">${tokens(l.mn, i)}</p>${ui.lat ? `<p class="lat">${esc(lat(l.mn))}</p>` : ''}${enHTML(l, true)}` : '<p class="note">The line being spoken shows here.</p>';
+}
+['wheel', 'touchmove'].forEach(ev => addEventListener(ev, () => { lastUserScroll = Date.now(); }, { passive: true }));
+
+/* ---------- rendering ---------- */
+function tokens(mn, i) {
+  const sw = new Set(deck.map(d => d.w));
+  return mn.split(WRE).map((p, j) => j % 2 ? `<button class="w${sw.has(p) ? ' saved' : ''}" data-l="${i}" data-w="${esc(p)}">${esc(p)}</button>` : esc(p)).join('');
+}
+function enHTML(l, force) {
+  const c = cache['l:' + l.mn];
+  if (!c || !(ui.en || c.open || force && ui.en)) return '';
+  return `<div class="en">${esc(c.en)}${c.lit ? `<i>Literally: ${esc(c.lit)}</i>` : ''}${c.notes && c.notes.length ? '<ul>' + c.notes.map(n => `<li>${esc(n)}</li>`).join('') + '</ul>' : ''}</div>`;
+}
+function lineHTML(l, i) {
+  const c = cache['l:' + l.mn], shown = c && (ui.en || c.open);
+  return `<div class="ln${i === active ? ' on' : ''}" id="ln${i}"><button class="ts" data-seek="${i}" aria-label="Play from ${fmt(l.t)}">${l.t == null ? '' : fmt(l.t)}</button><div class="body"><p class="mn">${tokens(l.mn, i)}</p>${ui.lat ? `<p class="lat">${esc(lat(l.mn))}</p>` : ''}${enHTML(l)}<div class="en" data-st="${i}"></div></div><button class="trb" data-tr="${i}">${shown ? 'Hide' : 'English'}</button></div>`;
+}
+function render() {
+  const v = L();
+  $('#vTitle').textContent = v.title;
+  renderPick();
+  $('#cPause').setAttribute('aria-pressed', ui.pause); $('#cLat').setAttribute('aria-pressed', ui.lat); $('#cEn').setAttribute('aria-pressed', ui.en);
+  $('#cRate').value = String(ui.rate);
+  $('#tr').innerHTML = (v.sample ? '<p class="note" style="padding:8px">Sample: a short bit written for this app. Tap any word or press English.</p>' : '') + v.lines.map(lineHTML).join('');
+  if (active >= 0) setActive(active, false);
+  renderLib();
+}
+function renderPick() { $('#pick').innerHTML = lessons.map((x, i) => `<option value="${i}"${i === cur ? ' selected' : ''}>${esc(x.title)}</option>`).join(''); }
+function redrawLine(i) { const el = $('#ln' + i); if (el) el.outerHTML = lineHTML(L().lines[i], i); if (i === active) setActive(i, false); }
+function renderLib() {
+  $('#libList').innerHTML = lessons.map((x, i) => `<li><span><b style="font-size:16px">${esc(x.title)}</b><br><small>${x.lines.length} lines${x.yt ? '' : ' · no video'}</small></span><button class="chip" data-open="${i}" style="width:auto">Open</button><button data-del="${i}" aria-label="Delete ${esc(x.title)}">×</button></li>`).join('');
+}
+
+/* ---------- line translation ---------- */
+async function translateLine(i, quiet) {
+  const v = L(), l = v.lines[i], k = 'l:' + l.mn;
+  if (cache[k] && !quiet) { cache[k].open = !(ui.en || cache[k].open); if (ui.en && !cache[k].open) { ui.en = false; save(); render(); } else { save(); redrawLine(i); } return; }
+  const st = document.querySelector(`[data-st="${i}"]`);
+  if (st) st.innerHTML = '<span class="spin"></span>Translating…';
+  try {
+    if (set.key) {
+      const r = await claude(`${TUTOR} Translate the target line into natural English that keeps the comic tone. Line before: ${JSON.stringify(v.lines[i - 1]?.mn || '')}. Target line: ${JSON.stringify(l.mn)}. Line after: ${JSON.stringify(v.lines[i + 1]?.mn || '')}. Reply with JSON only: {"en":"natural translation","lit":"literal word-by-word rendering","notes":["up to 3 short notes on slang, grammar or why it is funny"]}`);
+      cache[k] = { en: String(r.en || ''), lit: String(r.lit || ''), notes: (Array.isArray(r.notes) ? r.notes : []).slice(0, 3).map(String), src: 'claude', open: !quiet };
+    } else {
+      cache[k] = { en: await memory(l.mn), lit: '', notes: [], src: 'mm', open: !quiet };
+    }
+    save(); redrawLine(i);
+  } catch (e) { if (st) st.textContent = errText(e); throw e; }
+}
+let allBusy = false;
+async function translateAll() {
+  if (allBusy) return; allBusy = true;
+  const b = $('#cAll'), v = L(), todo = v.lines.map((l, i) => i).filter(i => !cache['l:' + v.lines[i].mn]);
+  try {
+    if (set.key) {
+      for (let s = 0; s < todo.length; s += 25) {
+        const ch = todo.slice(s, s + 25); b.textContent = `Translating ${Math.min(s + 25, todo.length)}/${todo.length}…`;
+        const r = await claude(`Translate each line of this Mongolian stand-up transcript into natural English, keeping the comic tone and using neighbouring lines as context. Lines (JSON array): ${JSON.stringify(ch.map(i => v.lines[i].mn))}. Reply with JSON only: an array of English strings, same length and order.`, 4000);
+        if (Array.isArray(r)) ch.forEach((i, j) => { if (r[j] != null) cache['l:' + v.lines[i].mn] = { en: String(r[j]), lit: '', notes: [], src: 'claude' }; });
+        save();
+      }
+    } else {
+      for (let n = 0; n < todo.length; n++) {
+        b.textContent = `Translating ${n + 1}/${todo.length}…`;
+        await translateLine(todo[n], true);
+        await new Promise(r => setTimeout(r, 250));
+      }
+    }
+    ui.en = true; save(); render();
+  } catch (e) { b.textContent = 'Translate all'; allBusy = false; return; }
+  b.textContent = 'Translate all'; allBusy = false;
+}
+
+/* ---------- word card ---------- */
+let gw = null;
+async function gloss(btn) {
+  document.querySelectorAll('.w.sel').forEach(x => x.classList.remove('sel'));
+  document.querySelectorAll(`.w[data-l="${btn.dataset.l}"][data-w="${CSS.escape(btn.dataset.w)}"]`).forEach(x => x.classList.add('sel'));
+  if (playing()) player.pauseVideo();
+  const i = +btn.dataset.l, w = btn.dataset.w, line = L().lines[i].mn, k = 'w:' + line + '|' + w, g = $('#gloss');
+  gw = k; g.hidden = false;
+  const a = analyze(w);
+  const rule = cache['wr:' + w.toLowerCase()];
+  draw();
+  if (set.key && !(cache[k] && cache[k].src === 'claude')) {
+    try {
+      const r = await claude(`${TUTOR} Line: ${JSON.stringify(line)}. Word: ${JSON.stringify(w)}. Explain this word as used in this line. Reply with JSON only: {"lemma":"dictionary form","pos":"part of speech","gloss":"short English meaning in this context","parts":[{"m":"stem or suffix in Cyrillic","g":"its meaning"}],"note":"one short sentence on usage, slang or register, or empty"}`);
+      cache[k] = { src: 'claude', lemma: String(r.lemma || w), pos: String(r.pos || ''), gloss: String(r.gloss || ''), parts: (Array.isArray(r.parts) ? r.parts : []).map(p => ({ m: String(p.m || ''), g: String(p.g || '') })), note: String(r.note || '') };
+      save(); if (gw === k) draw();
+    } catch (e) { if (gw === k) { cache['err:' + k] = errText(e); draw(); delete cache['err:' + k]; } }
+  } else if (!set.key && !rule && !a.known) {
+    try { cache['wr:' + w.toLowerCase()] = await memory(w); save(); } catch (e) { cache['err:' + k] = errText(e); }
+    if (gw === k) draw(); delete cache['err:' + k];
+  }
+  function draw() {
+    if (gw !== k) return;
+    const c = cache[k], mm = cache['wr:' + w.toLowerCase()], err = cache['err:' + k];
+    const saved = deck.some(d => d.w === w);
+    let h = `<button class="x" aria-label="Close">×</button><h3>${esc(w)}</h3><p class="sub"><i>${esc(lat(w))}</i></p>`;
+    if (c && c.src === 'claude') {
+      h += `<p class="sub">${esc(c.pos)}${c.lemma && c.lemma.toLowerCase() !== w.toLowerCase() ? ' · from <b>' + esc(c.lemma) + '</b>' : ''}</p><p class="mean">${esc(c.gloss)}</p>`;
+      if (c.parts.length) h += '<h4>Breakdown</h4><div class="parts">' + c.parts.map(p => `<span><b>${esc(p.m)}</b><i>${esc(p.g)}</i></span>`).join('') + '</div>';
+      if (c.note) h += `<p class="note" style="margin-top:10px">${esc(c.note)}</p>`;
+    } else {
+      const mean = a.gloss || mm || '';
+      h += `<p class="sub">${esc(a.pos || 'word')}${a.lemma && a.lemma !== w.toLowerCase() && a.known ? ' · from <b>' + esc(a.lemma) + '</b>' : ''}</p>`;
+      h += mean ? `<p class="mean">${esc(mean)}</p>` : (err ? '' : '<p class="sub"><span class="spin"></span>Looking it up…</p>');
+      if (a.gloss && mm && mm.toLowerCase() !== a.gloss.toLowerCase()) h += `<p class="note">Machine translation of the whole word: ${esc(mm)}</p>`;
+      if (a.parts.length) h += '<h4>Breakdown (approximate)</h4><div class="parts">' + `<span><b>${esc(a.stem)}</b><i>${esc(a.known ? a.gloss.split(/[;,]/)[0] : 'stem')}</i></span>` + a.parts.map(p => `<span><b>-${esc(p.s)}</b><i>${esc(p.g)}</i></span>`).join('') + '</div>';
+      if (set.key && !err) h += '<p class="note" style="margin-top:8px"><span class="spin"></span>Getting Claude’s breakdown…</p>';
+    }
+    if (err) h += `<p class="note" style="margin-top:8px">${esc(err)}</p>`;
+    const lem = (c && c.lemma) || a.lemma || w;
+    h += `<p class="ctx">${esc(line)}</p><div class="links"><a target="_blank" rel="noopener" href="https://translate.google.com/?sl=mn&tl=en&text=${encodeURIComponent(line)}">Google Translate</a><a target="_blank" rel="noopener" href="https://en.wiktionary.org/wiki/${encodeURIComponent(lem.toLowerCase())}#Mongolian">Wiktionary</a></div>`;
+    h += `<button class="save"${saved ? ' disabled' : ''}>${saved ? 'Saved to My words' : 'Save to My words'}</button>`;
+    g.innerHTML = h;
+    g.querySelector('.save').onclick = e => {
+      const cc = cache[k] && cache[k].src === 'claude' ? cache[k] : null;
+      deck.push({ w, lemma: cc ? cc.lemma : a.lemma, gloss: cc ? cc.gloss : (a.gloss || mm || ''), ctx: line, due: Date.now(), ivl: 0 });
+      save(); e.target.disabled = true; e.target.textContent = 'Saved to My words';
+      document.querySelectorAll(`.w[data-w="${CSS.escape(w)}"]`).forEach(x => x.classList.add('saved')); renderWords();
+    };
+  }
+}
+
+/* ---------- flashcards ---------- */
+let showBack = false;
+function renderWords() {
+  const t = Date.now(), due = deck.filter(d => d.due <= t);
+  $('#dueBadge').textContent = due.length ? `(${due.length})` : '';
+  $('#wlist').innerHTML = deck.length ? deck.map((d, i) => `<li><b>${esc(d.w)}</b><button data-wdel="${i}" aria-label="Remove ${esc(d.w)}">×</button><small>${esc(d.gloss)} — ${esc(d.ctx)}</small></li>`).join('') : '<li><small>Tap a word in a transcript, then Save, to start your deck.</small></li>';
+  const f = $('#flash'), c = due[0];
+  if (!c) { f.innerHTML = `<h2 style="font-size:26px">${deck.length ? 'All caught up' : 'No cards yet'}</h2><p class="note">${deck.length ? 'Next card is due ' + new Date(Math.min(...deck.map(d => d.due))).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'Words you save appear here for review.'}</p>`; return; }
+  f.dataset.w = c.w;
+  f.innerHTML = `<p class="note">${due.length} to review</p><div class="big">${esc(c.w)}</div><p class="lat">${esc(lat(c.w))}</p>` + (showBack
+    ? `<p style="font-size:20px;margin:0">${esc(c.gloss || '—')}</p>${c.lemma && c.lemma !== c.w.toLowerCase() ? `<p class="note">from ${esc(c.lemma)}</p>` : ''}<p class="note" style="text-align:left;border-left:3px solid var(--gold);padding-left:10px">${esc(c.ctx)}</p><div class="row"><button class="chip" data-g="0">Again</button><button class="chip go" data-g="1">Got it</button></div>`
+    : `<p class="note" style="text-align:left;border-left:3px solid var(--gold);padding-left:10px">${esc(c.ctx)}</p><div class="row"><button class="chip go" id="flip">Show meaning</button></div>`);
+}
+$('#flash').addEventListener('click', e => {
+  if (e.target.id === 'flip') { showBack = true; renderWords(); return; }
+  const g = e.target.dataset.g; if (g == null) return;
+  const d = deck.find(x => x.w === $('#flash').dataset.w); if (!d) return;
+  if (g === '1') { d.ivl = d.ivl ? Math.round(d.ivl * 2.5 * 10) / 10 : 1; d.due = Date.now() + d.ivl * 864e5; } else { d.ivl = 0; d.due = Date.now() + 60e3; }
+  showBack = false; save(); renderWords();
+});
+$('#wlist').addEventListener('click', e => { const i = e.target.dataset.wdel; if (i == null) return; deck.splice(+i, 1); save(); renderWords(); render(); });
+
+/* ---------- tabs & controls ---------- */
+function tab(n) {
+  document.querySelectorAll('[role=tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === n));
+  ['watch', 'words', 'add', 'settings'].forEach(x => { $('#tab-' + x).hidden = x !== n; });
+  if (n !== 'watch') $('#gloss').hidden = true;
+  if (n === 'words') { showBack = false; renderWords(); }
+  if (n === 'settings') { $('#sEmail').value = set.email; $('#sKey').value = set.key ? '••••••••' + set.key.slice(-4) : ''; $('#sModel').value = set.model; }
+}
+document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) tab(b.dataset.tab); });
+function openLesson(i) { cur = i; active = -1; pausedFor = -1; save(); render(); showVideo(); $('#gloss').hidden = true; tab('watch'); window.scrollTo(0, 0); }
+$('#pick').onchange = e => openLesson(+e.target.value);
+$('#tr').addEventListener('click', e => {
+  const w = e.target.closest('.w'); if (w) return gloss(w);
+  const s = e.target.closest('[data-seek]'); if (s) { const i = +s.dataset.seek; pausedFor = -1; seek(L().lines[i].t ?? 0, true); setActive(i, false); return; }
+  const t = e.target.dataset.tr; if (t != null) translateLine(+t).catch(() => {});
+});
+$('#cur').addEventListener('click', e => { const w = e.target.closest('.w'); if (w) gloss(w); });
+$('#gloss').addEventListener('click', e => { if (e.target.classList.contains('x')) { $('#gloss').hidden = true; gw = null; document.querySelectorAll('.w.sel').forEach(x => x.classList.remove('sel')); } });
+$('#cRep').onclick = () => { const i = active >= 0 ? active : 0, l = L().lines[i]; if (!l) return; pausedFor = -1; seek(l.t ?? 0, true); };
+$('#cPrev').onclick = () => { const i = Math.max(0, active - 1), l = L().lines[i]; if (!l) return; pausedFor = -1; seek(l.t ?? 0, true); setActive(i, true); };
+$('#cNext').onclick = () => { const i = Math.min(L().lines.length - 1, active + 1), l = L().lines[i]; if (!l) return; pausedFor = -1; seek(l.t ?? 0, true); setActive(i, true); };
+$('#cPause').onclick = () => { ui.pause = !ui.pause; pausedFor = -1; save(); $('#cPause').setAttribute('aria-pressed', ui.pause); };
+$('#cRate').onchange = e => { ui.rate = +e.target.value; save(); try { player.setPlaybackRate(ui.rate); } catch (err) {} };
+$('#cLat').onclick = () => { ui.lat = !ui.lat; save(); render(); };
+$('#cEn').onclick = () => { ui.en = !ui.en; Object.values(cache).forEach(c => { if (c && typeof c === 'object' && 'open' in c) c.open = false; }); save(); render(); };
+$('#cAll').onclick = translateAll;
+addEventListener('keydown', e => {
+  if (e.target.closest('input,textarea,select') || $('#tab-watch').hidden) return;
+  if (e.key === ' ' && ready) { e.preventDefault(); playing() ? player.pauseVideo() : (pausedFor = -2, player.playVideo()); }
+  else if (e.key === 'ArrowLeft') $('#cPrev').click(); else if (e.key === 'ArrowRight') $('#cNext').click(); else if (e.key === 'r') $('#cRep').click();
+});
+
+/* ---------- add lessons ---------- */
+$('#addForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const msg = m => { $('#aMsg').textContent = m; };
+  const files = [...$('#aFile').files], url = $('#aUrl').value.trim(), title = $('#aTitle').value.trim();
+  const items = [];
+  if ($('#aText').value.trim()) items.push({ text: $('#aText').value, name: '' });
+  for (const f of files) items.push({ text: await f.text(), name: f.name.replace(/\.(srt|vtt|txt)$/i, '') });
+  if (!items.length) return msg('Paste subtitles or choose an .srt file first.');
+  const added = []; let bad = 0;
+  for (const it of items) {
+    const lines = parse(it.text);
+    if (!lines.length || !CYR.test(lines.map(l => l.mn).join(''))) { bad++; continue; }
+    const yt = (items.length === 1 ? ytId(url) : '') || ytId(it.name) || '';
+    const nm = (items.length === 1 && title) || it.name.replace(/\s*\[[\w-]{11}\]\s*/, ' ').replace(/[._]+/g, ' ').trim() || (yt ? 'YouTube video' : 'Untitled set');
+    const ex = yt ? lessons.findIndex(l => l.yt === yt) : -1;
+    const obj = { id: 'v' + Date.now() + Math.random().toString(36).slice(2, 6), title: nm, yt, lines };
+    if (ex >= 0) { obj.id = lessons[ex].id; lessons[ex] = obj; added.push(ex); } else { lessons.push(obj); added.push(lessons.length - 1); }
+  }
+  if (!added.length) return msg(bad ? 'No Mongolian (Cyrillic) text found — check that you downloaded the Mongolian subtitles.' : 'Nothing to import.');
+  if (items.length === 1 && !lessons[added[0]].yt && url) return msg('That link doesn’t look like a YouTube video link.');
+  $('#aText').value = ''; $('#aFile').value = ''; $('#aUrl').value = ''; $('#aTitle').value = ''; msg(bad ? `${bad} file(s) skipped: no Mongolian text.` : '');
+  save(); openLesson(added[0]);
+});
+$('#libList').addEventListener('click', e => {
+  const o = e.target.dataset.open, d = e.target.dataset.del;
+  if (o != null) openLesson(+o);
+  if (d != null) {
+    const i = +d, b = e.target;
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '?'; b.setAttribute('aria-label', 'Tap again to delete'); setTimeout(() => { b.dataset.sure = ''; b.textContent = '×'; }, 3000); return; }
+    lessons.splice(i, 1); if (!lessons.length) lessons.push(JSON.parse(JSON.stringify(SAMPLE)));
+    if (cur >= lessons.length) cur = lessons.length - 1; save(); render(); showVideo();
+  }
+});
+
+/* ---------- settings & backup ---------- */
+$('#setForm').addEventListener('submit', e => {
+  e.preventDefault();
+  set.email = $('#sEmail').value.trim();
+  const k = $('#sKey').value.trim(); if (k && !k.startsWith('••')) set.key = k;
+  set.model = $('#sModel').value; save();
+  $('#sMsg').textContent = set.key ? 'Saved. Word cards now use Claude for exact breakdowns.' : 'Saved.';
+});
+$('#sClear').onclick = () => { set.key = ''; save(); $('#sKey').value = ''; $('#sMsg').textContent = 'Key removed from this browser.'; };
+$('#bCopy').onclick = () => {
+  const t = JSON.stringify({ lessons, deck, cache });
+  navigator.clipboard.writeText(t).then(() => { $('#bMsg').textContent = 'Copied — paste it somewhere safe.'; }).catch(() => { $('#bText').value = t; $('#bMsg').textContent = 'Copy blocked — the backup is in the box; select and copy it.'; });
+};
+$('#bLoad').onclick = () => {
+  try { const d = JSON.parse($('#bText').value); if (!Array.isArray(d.lessons)) throw 0; lessons = d.lessons; deck = d.deck || []; Object.assign(cache, d.cache || {}); cur = 0; save(); render(); showVideo(); renderWords(); $('#bMsg').textContent = 'Restored.'; }
+  catch (e) { $('#bMsg').textContent = 'That doesn’t look like a backup from this app.'; }
+};
+
+/* ---------- start ---------- */
+const hashV = ytId(location.hash.slice(1));
+if (hashV) { const i = lessons.findIndex(l => l.yt === hashV); if (i >= 0) cur = i; else { tab('add'); $('#aUrl').value = 'https://www.youtube.com/watch?v=' + hashV; } }
+render(); showVideo(); renderWords();
+})();
