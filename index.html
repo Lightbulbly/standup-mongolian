@@ -91,10 +91,9 @@ nav button[aria-selected=true]{background:var(--gold);color:#1a1400;border-color
 .trb{align-self:start;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--mute);font-size:13px}
 .cuehint{box-shadow:0 0 0 2px #7fd4ff;color:#7fd4ff;padding:0 5px;border-radius:4px}.onhint{background:var(--gold);color:#1a1400;padding:0 6px;border-radius:4px;font-weight:600}
 .ln .body{position:relative}
-.phd{position:absolute;inset:-4px -6px;pointer-events:none;border-radius:6px;overflow:hidden}
-.phd::before{content:"";position:absolute;inset:0;width:calc(var(--f,0) * 100%);background:rgba(255,255,255,.07)}
-.phd i{position:absolute;top:0;bottom:0;left:calc(var(--f,0) * 100%);width:3px;margin-left:-1px;background:#fff;border-radius:2px;box-shadow:0 0 8px 1px rgba(255,255,255,.75)}
-.ln:not(.on) .phd{display:none}
+.caret{position:absolute;left:0;top:0;width:3px;border-radius:2px;background:#fff;box-shadow:0 0 10px 2px rgba(255,255,255,.8);pointer-events:none;transition:transform .05s linear}
+.ln:not(.on) .caret{display:none}
+.ln.on .w.sd,.cur .w.sd{color:var(--gold)}
 .cur{position:relative}
 .w.spk{background:rgba(246,180,14,.28);box-shadow:0 0 0 2px rgba(246,180,14,.28)}
 .keys{margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
@@ -259,7 +258,7 @@ ol.steps li{margin-bottom:6px}
   </div>
 </section>
 
-<script src="mongolian.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="mongolian.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

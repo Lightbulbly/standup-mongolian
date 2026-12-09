@@ -214,21 +214,54 @@ function togglePlay() {
   if (active < 0) { playCursor(); return; }
   player.playVideo();
 }
-/* playhead: a vertical line that sweeps across the active line as it is spoken */
+/* playhead: a text cursor that moves through the current line in reading order.
+   Position is estimated from the line's time span, weighted by syllables (vowel groups),
+   with small pauses for punctuation. Words already reached light up. */
+const VOW = /[аэиоуөүыяеёюАЭИОУӨҮЫЯЕЁЮaeiouAEIOU]/, PUN = /[,.!?;:…—–]/;
+const flows = new WeakMap();
+function flow(mn) {
+  let f = flows.get(mn); if (f) return f;
+  const chars = []; let total = 0, prevV = false, n;
+  const tw = document.createTreeWalker(mn, NodeFilter.SHOW_TEXT);
+  while ((n = tw.nextNode())) {
+    const txt = n.nodeValue;
+    for (let k = 0; k < txt.length; k++) {
+      const c = txt[k], v = VOW.test(c);
+      const w = v ? (prevV ? 0.25 : 1) : PUN.test(c) ? 0.6 : /\s/.test(c) ? 0.1 : 0.2;
+      prevV = v; chars.push({ n, k, a: total, w }); total += w;
+    }
+  }
+  const words = [...mn.querySelectorAll('.w')].map(b => { const c = chars.find(x => x.n === b.firstChild); return { b, a: c ? c.a : 0 }; });
+  f = { chars, total, words }; flows.set(mn, f); return f;
+}
+function caretIn(host, frac) {
+  const mn = host && host.querySelector('.mn'); if (!mn) return;
+  const f = flow(mn); if (!f.chars.length) return;
+  const target = Math.max(0, Math.min(1, frac)) * f.total;
+  let lo = 0, hi = f.chars.length - 1, ix = 0;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (f.chars[m].a <= target) { ix = m; lo = m + 1; } else hi = m - 1; }
+  const c = f.chars[ix], r = document.createRange();
+  r.setStart(c.n, c.k); r.setEnd(c.n, c.k + 1);
+  const rr = r.getClientRects()[0] || r.getBoundingClientRect();
+  const hb = host.getBoundingClientRect();
+  const x = rr.left + rr.width * Math.min(1, (target - c.a) / c.w) - hb.left - host.clientLeft;
+  let cr = host.querySelector(':scope > .caret');
+  if (!cr) { cr = document.createElement('i'); cr.className = 'caret'; host.appendChild(cr); }
+  cr.style.height = rr.height + 'px';
+  cr.style.transform = `translate(${x - 1.5}px,${rr.top - hb.top - host.clientTop}px)`;
+  for (const o of f.words) o.b.classList.toggle('sd', target > 0 && o.a <= target);
+}
 function playhead(t) {
   if (active < 0) return;
-  const ls = L().lines, l = ls[active]; if (!l) return;
-  const s0 = l.t ?? 0, e0 = endOf(active), f = e0 === Infinity ? 0 : Math.max(0, Math.min(1, (t - s0) / (e0 - s0)));
-  for (const host of [$('#ln' + active + ' .body'), $('#cur')]) {
-    if (!host) continue;
-    let ph = host.querySelector(':scope > .phd');
-    if (!ph) { ph = document.createElement('div'); ph.className = 'phd'; ph.innerHTML = '<i></i>'; host.appendChild(ph); }
-    ph.style.setProperty('--f', f);
-  }
+  const l = L().lines[active]; if (!l) return;
+  const s0 = l.t ?? 0, e0 = endOf(active), f = e0 === Infinity ? 0 : (t - s0) / (e0 - s0);
+  caretIn($('#ln' + active + ' .body'), f);
+  caretIn($('#cur'), f);
 }
 function togglePause() { ui.pause = !ui.pause; pausedFor = -1; save(); $('#cPause').setAttribute('aria-pressed', ui.pause); toast('Pause each line: ' + (ui.pause ? 'on' : 'off')); }
 function setActive(i, follow) {
   document.querySelectorAll('.ln.on').forEach(x => x.classList.remove('on'));
+  document.querySelectorAll('#tr .w.sd').forEach(x => x.classList.remove('sd'));
   active = i;
   const el = $('#ln' + i);
   if (el) { el.classList.add('on'); if (follow === 'force' || follow && Date.now() - lastUserScroll > 3000) showLine(el); }
