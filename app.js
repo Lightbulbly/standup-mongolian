@@ -164,7 +164,7 @@ setInterval(() => {
 function playLine(i, rate, keepSel) {
   const ls = L().lines; if (!ls.length) return;
   if (i < 0 || i >= ls.length) return toast(i < 0 ? 'Already at the first line' : 'That was the last line');
-  if (!keepSel) cursorMoved = false; setActive(i, true);
+  if (!keepSel) cursorMoved = false; setActive(i, 'force');
   const e = endOf(i);
   playSeg(ls[i].t ?? 0, e === Infinity ? (ls[i].t ?? 0) + 6 : e, i, 'line', rate);
   if (!ready) toast('Load a video first');
@@ -192,7 +192,7 @@ function moveCursor(d) {
   const base = cursor >= 0 ? cursor : (active >= 0 ? active : -1);
   const c = Math.max(0, Math.min(n - 1, base + d));
   if (c === base && base >= 0) return toast(d < 0 ? 'Top of the list' : 'End of the list');
-  cursor = c; cursorMoved = true; lastUserScroll = Date.now(); markCursor(true);
+  cursor = c; cursorMoved = true; markCursor(true);
   toast(`Line ${c + 1} selected — press 0 to play`);
 }
 const playCursor = () => playLine(cursor >= 0 ? cursor : (active >= 0 ? active : 0));
@@ -205,7 +205,7 @@ function setActive(i, follow) {
   document.querySelectorAll('.ln.on').forEach(x => x.classList.remove('on'));
   active = i;
   const el = $('#ln' + i);
-  if (el) { el.classList.add('on'); if (follow && Date.now() - lastUserScroll > 3000) showLine(el); }
+  if (el) { el.classList.add('on'); if (follow === 'force' || follow && Date.now() - lastUserScroll > 3000) showLine(el); }
   const l = L().lines[i];
   $('#tr').classList.toggle('has-on', i >= 0);
   $('#cur').innerHTML = l ? `<span class="lab">NOW · line ${i + 1} of ${L().lines.length}</span><p class="mn">${tokens(l.mn, i)}</p>${ui.lat ? `<p class="lat">${esc(lat(l.mn))}</p>` : ''}${enHTML(l, true)}` : '<p class="note">The line being spoken shows here.</p>';
