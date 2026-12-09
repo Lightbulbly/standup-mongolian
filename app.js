@@ -587,22 +587,32 @@ function phoneTap(i) {
   playLine(i);
 }
 // English under one line (left swipe) or back to Mongolian only (right swipe)
-// play a line after a swipe or drag, sliding the gold highlight from the old line to the new one so you can see where it went
+/* play a line after a swipe or drag. The highlight walks there one line at a time (each line it passes lights up
+   and fades), the screen follows it, and the line plays once the highlight has arrived — so you can see where it went. */
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let slide = null;
+function stopSlide() { if (!slide) return; clearTimeout(slide.t); document.querySelectorAll('.ln.pass,.ln.leaving').forEach(x => { x.classList.remove('pass', 'leaving', 'up', 'down'); x.style.removeProperty('--p'); }); delete $('#tr').dataset.to; slide = null; }
 function playSlide(i) {
-  const tr = $('#tr'), a = $('#ln' + active);
-  if (!a || active === i || calm.matches) { playLine(i); return; }
-  // start where the old line is, or at the edge of the view if it has scrolled away
-  const top0 = Math.max(tr.scrollTop - a.offsetHeight, Math.min(tr.scrollTop + tr.clientHeight, a.offsetTop)), h0 = a.offsetHeight;
-  playLine(i);
-  const b = $('#ln' + i); if (!b) return;
-  tr.querySelectorAll('.spot').forEach(x => x.remove());
-  const sp = document.createElement('div'); sp.className = 'spot';
-  sp.style.cssText = `top:${top0}px;height:${h0}px;left:${b.offsetLeft}px;width:${b.offsetWidth}px`;
-  tr.appendChild(sp); b.classList.add('arriving');
-  sp.getBoundingClientRect(); // start the transition from here
-  sp.style.top = b.offsetTop + 'px'; sp.style.height = b.offsetHeight + 'px';
-  setTimeout(() => { b.classList.remove('arriving'); sp.classList.add('gone'); setTimeout(() => sp.remove(), 200); }, 280);
+  stopSlide();
+  const n = L().lines.length, from = active;
+  if (from < 0 || from === i || i < 0 || i >= n || calm.matches) { playLine(i); return; }
+  if (playing()) player.pauseVideo();
+  const dir = i > from ? 1 : -1, dist = Math.abs(i - from);
+  // every line on the way, at most 12 hops; slower for short moves, never more than about 2 s in all
+  const hops = Math.min(dist, 12), per = Math.max(150, Math.min(320, 2000 / hops)), path = [];
+  for (let k = 1; k <= hops; k++) path.push(from + dir * Math.round(k * dist / hops));
+  const old = $('#ln' + from); if (old) old.classList.add('leaving');
+  slide = { k: 0, t: 0 }; $('#tr').dataset.to = i;
+  const step = () => {
+    if (!slide) return;
+    document.querySelectorAll('.ln.pass').forEach(x => { x.classList.remove('pass', 'up', 'down'); x.style.removeProperty('--p'); });
+    if (slide.k === path.length) { stopSlide(); playLine(i); const b = $('#ln' + i); if (b) { b.style.setProperty('--p', (path.length / (path.length + 1)).toFixed(2)); b.classList.add('arriving'); requestAnimationFrame(() => requestAnimationFrame(() => { b.classList.remove('arriving'); b.style.removeProperty('--p'); })); } return; }
+    const el = $('#ln' + path[slide.k]);
+    // the colour shifts a step per hop: from the blue of a selected line towards the gold of the playing line
+    if (el) { el.style.setProperty('--p', ((slide.k + 1) / (path.length + 1)).toFixed(2)); el.classList.add('pass', dir > 0 ? 'down' : 'up'); showLine(el); }
+    slide.k++; slide.t = setTimeout(step, per);
+  };
+  step();
 }
 async function lineEnglish(i, show) {
   const l = L().lines[i]; if (!l) return;
@@ -630,7 +640,7 @@ function glide(v) { // v in px per ms; positive = content moves up (scroll down)
 const unhold = () => { clearTimeout(holdT); holdT = null; document.querySelectorAll('.w.hold,.ln.lhold').forEach(x => x.classList.remove('hold', 'lhold')); };
 let g = null; // the gesture in progress
 $('#tr').addEventListener('touchstart', e => {
-  held = false; g = null; cancelAnimationFrame(glideRAF);
+  held = false; g = null; cancelAnimationFrame(glideRAF); stopSlide();
   if (!phone.matches || e.touches.length > 1) return;
   const p = e.touches[0], w = e.target.closest('.w'), row = e.target.closest('.ln');
   g = { mode: 'pending', x0: p.clientX, y0: p.clientY, t0: performance.now(), top0: $('#tr').scrollTop, row, i: row ? +row.id.slice(2) : -1, w, pts: [[performance.now(), p.clientY]] };
