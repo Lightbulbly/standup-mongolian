@@ -420,7 +420,7 @@ function lineHTML(l, i) {
   return `<div class="ln${i === active ? ' on' : ''}${i === cursor && i !== active ? ' cue' : ''}" id="ln${i}"><button class="ts" data-seek="${i}" aria-label="Play from ${fmt(l.t)}">${l.t == null ? '' : fmt(l.t)}</button><div class="body"><p class="mn">${tokens(l.mn, i)}</p>${ui.lat ? `<p class="lat">${esc(lat(l.mn))}</p>` : ''}${enHTML(l)}<div class="en" data-st="${i}"></div></div><button class="trb dk" data-tr="${i}">${shown ? 'Hide' : 'English'}</button><button class="trb mb" data-play="${i}" aria-label="Play this line">▶</button></div>`;
 }
 function render() {
-  const v = L();
+  const v = L(); editing = -1;
   $('#vTitle').textContent = v.title;
   renderPick();
   $('#cPause').setAttribute('aria-pressed', ui.pause); $('#cRepN').textContent = repLabel(); $('#cRepN').setAttribute('aria-pressed', ui.rep !== 1); $('#cLat').setAttribute('aria-pressed', ui.lat); $('#cEn').setAttribute('aria-pressed', ui.en);
@@ -430,7 +430,7 @@ function render() {
   renderLib(); hud();
 }
 function renderPick() { $('#pick').innerHTML = lessons.map((x, i) => `<option value="${i}"${i === cur ? ' selected' : ''}>${esc(x.title)}</option>`).join(''); }
-function redrawLine(i) { const el = $('#ln' + i); if (el) el.outerHTML = lineHTML(L().lines[i], i); if (i === active) setActive(i, false); }
+function redrawLine(i) { if (i === editing) return; const el = $('#ln' + i); if (el) el.outerHTML = lineHTML(L().lines[i], i); if (i === active) setActive(i, false); }
 function renderLib() {
   $('#libList').innerHTML = lessons.map((x, i) => `<li><span><b style="font-size:16px">${esc(x.title)}</b><br><small>${x.lines.length} lines${x.yt ? '' : x.local ? ' · your video' : ' · no video'}</small></span><button class="chip" data-open="${i}" style="width:auto">Open</button><button data-del="${i}" aria-label="Delete ${esc(x.title)}">×</button></li>`).join('');
 }
@@ -517,9 +517,11 @@ async function gloss(btn) {
     const lem = (c && c.lemma) || a.lemma || w;
     const le = cache['l:' + line];
     h += `<p class="ctx">${esc(line)}</p>` + (le ? `<p class="note" style="color:#ffe6a6;font-size:15px;margin:-4px 0 10px">${esc(le.en)}</p>` : `<button class="chip" data-lineen style="margin:-4px 0 10px">Show this line in English</button>`);
+    h += `<button class="chip" data-edit style="margin:0 0 10px">Edit this line</button>`;
     h += `<div class="links"><a target="_blank" rel="noopener" href="https://translate.google.com/?sl=mn&tl=en&text=${encodeURIComponent(line)}">Google Translate</a><a target="_blank" rel="noopener" href="https://en.wiktionary.org/wiki/${encodeURIComponent(lem.toLowerCase())}#Mongolian">Wiktionary</a></div>`;
     h += `<button class="save"${saved ? ' disabled' : ''}>${saved ? 'Saved to My words' : 'Save to My words'}</button>`;
     g.innerHTML = h;
+    g.querySelector('[data-edit]').onclick = () => editLine(i, wordEnd(line, +btn.dataset.k));
     const lb = g.querySelector('[data-lineen]'); if (lb) lb.onclick = async () => { lb.textContent = 'Translating…'; try { await translateLine(i, true); } catch (e) { lb.textContent = errText(e); return; } draw(); };
     g.querySelector('.save').onclick = e => {
       const cc = cache[k] && cache[k].src === 'claude' ? cache[k] : null;
@@ -528,6 +530,58 @@ async function gloss(btn) {
       document.querySelectorAll('#tr .w, #cur .w').forEach(x => { if (x.dataset.w.toLowerCase() === w.toLowerCase()) x.classList.add('saved'); }); renderWords();
     };
   }
+}
+
+/* ---------- line editing (from the word card: "Edit this line") ----------
+   The line's Mongolian turns into a text box with the cursor right after the word that was held.
+   Enter or Save keeps it, Esc or Cancel drops it. The first edit keeps the file's text in l.orig ("Restore original").
+   English and word notes are cached by the line's text, so an edited line is translated again when asked. */
+let editing = -1;
+function wordEnd(mn, k) { // character offset just after word number k (counted as tokens() counts them)
+  const ps = mn.split(WRE); let pos = 0, n = 0;
+  for (let j = 0; j < ps.length; j++) { pos += ps[j].length; if (j % 2 && n++ === k) return pos; }
+  return mn.length;
+}
+function editLine(i, at) {
+  closeGloss(); if (editing >= 0) endEdit();
+  const l = L().lines[i], el = $('#ln' + i); if (!l || !el) return;
+  try { if (playing()) player.pauseVideo(); } catch (e) {}
+  editing = i; el.classList.add('editing');
+  const box = document.createElement('div'); box.className = 'edit';
+  box.innerHTML = `<textarea rows="2" enterkeyhint="done" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Edit line ${i + 1}"></textarea><div class="eb"><button class="chip" data-ed="cancel">Cancel</button>${l.orig != null ? '<button class="chip" data-ed="orig">Restore original</button>' : ''}<button class="chip gold" data-ed="save">Save</button></div>`;
+  el.querySelector('.body').prepend(box);
+  const ta = box.querySelector('textarea'), fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+  ta.value = l.mn; fit();
+  ta.focus({ preventScroll: true }); // in the tap's own click, so the iPhone keyboard opens
+  ta.setSelectionRange(at, at);
+  ta.addEventListener('input', fit);
+  ta.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); endEdit(ta.value); }
+    if (e.key === 'Escape') { e.preventDefault(); endEdit(); }
+  });
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-ed]'); if (!b) return;
+    if (b.dataset.ed === 'save') endEdit(ta.value);
+    if (b.dataset.ed === 'cancel') endEdit();
+    if (b.dataset.ed === 'orig') endEdit(l.orig);
+  });
+  // keep the line near the top of the transcript, above the phone keyboard
+  const top = () => { const tr = $('#tr'), r = el.getBoundingClientRect(), b = tr.getBoundingClientRect(); progScroll = Date.now(); tr.scrollTo({ top: tr.scrollTop + r.top - b.top - 8, behavior: 'instant' }); };
+  top(); setTimeout(() => { if (editing === i) top(); }, 350);
+}
+function endEdit(text) { // no text: cancel
+  const i = editing; if (i < 0) return; editing = -1;
+  const l = L().lines[i];
+  if (l && text != null) {
+    const t = String(text).replace(/\s+/g, ' ').trim();
+    if (t && t !== l.mn) {
+      if (l.orig == null) l.orig = l.mn;
+      l.mn = t; if (l.orig === t) delete l.orig;
+      save(); toast(l.orig == null ? 'Back to the original line' : 'Line saved');
+    }
+  }
+  const el = $('#ln' + i); if (el) el.classList.remove('editing');
+  redrawLine(i);
 }
 
 /* ---------- flashcards ---------- */
@@ -663,7 +717,9 @@ function glide(v) { // v in px per ms; positive = content moves up (scroll down)
 const unhold = () => { clearTimeout(holdT); holdT = null; document.querySelectorAll('.w.hold,.ln.lhold').forEach(x => x.classList.remove('hold', 'lhold')); };
 let g = null; // the gesture in progress
 $('#tr').addEventListener('touchstart', e => {
-  held = false; g = null; cancelAnimationFrame(glideRAF); stopSlide();
+  held = false; g = null;
+  if (e.target.closest('.edit')) return; // typing in the edit box: leave its touches alone
+  cancelAnimationFrame(glideRAF); stopSlide();
   if (!phone.matches || e.touches.length > 1) return;
   const p = e.touches[0], w = e.target.closest('.w'), row = e.target.closest('.ln');
   g = { mode: 'pending', x0: p.clientX, y0: p.clientY, t0: performance.now(), top0: $('#tr').scrollTop, row, i: row ? +row.id.slice(2) : -1, w, pts: [[performance.now(), p.clientY]] };
@@ -720,6 +776,7 @@ $('#tr').addEventListener('scroll', () => {
   });
 }, { passive: true });
 $('#tr').addEventListener('click', e => {
+  if (e.target.closest('.edit')) return;
   if (phone.matches) {
     if (held) { held = false; return; }
     const row = e.target.closest('.ln'); if (row) phoneTap(+row.id.slice(2));
