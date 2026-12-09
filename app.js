@@ -127,13 +127,14 @@ function toast(m) { const el = $('#toast'); el.textContent = m; el.hidden = fals
 function playSeg(s0, e0, i, kind, rate) {
   if (!ready) return;
   if (seg && seg.rate) try { player.setPlaybackRate(ui.rate); } catch (e) {}
-  seg = { s: s0, e: e0, left: ui.rep - 1, i, kind, rate }; repFor = -1; pausedFor = -1;
+  seg = { s: s0, e: e0, left: reps() - 1, i, kind, rate }; repFor = -1; pausedFor = -1;
   if (rate) try { player.setPlaybackRate(rate); } catch (e) {}
   seek(s0, true);
 }
 setInterval(() => {
   if (!ready || !L().yt) return;
   const t = now(), pl = playing();
+  playhead(t);
   if (seg) {
     if (pl && t >= seg.e - 0.05) {
       if (seg.left > 0) { seg.left--; seek(seg.s, true); }
@@ -150,7 +151,7 @@ setInterval(() => {
   const i = lineAt(t);
   // end of the active line: reached its last moment, or already crossed into the next line between checks
   if (active >= 0 && pausedFor !== -2 && pausedFor !== active && (t >= endOf(active) - 0.06 || i > active)) {
-    if (repFor !== active) { repFor = active; repLeft = ui.rep - 1; }
+    if (repFor !== active) { repFor = active; repLeft = reps() - 1; }
     if (repLeft > 0) { repLeft--; seek(L().lines[active].t ?? 0, true); return; }
     if (ui.pause) {
       player.pauseVideo(); pausedFor = active;
@@ -199,7 +200,32 @@ const playCursor = () => playLine(cursor >= 0 ? cursor : (active >= 0 ? active :
 const repeatActive = () => playLine(active >= 0 ? active : 0, 0, true);
 function cursorHome() { cursor = active; cursorMoved = false; markCursor(true); toast('Back to the active line'); }
 function peekCursor() { const i = cursor >= 0 ? cursor : active; if (i >= 0) translateLine(i).catch(() => {}); }
-function setRep(n) { ui.rep = n; save(); $('#cRepN').textContent = 'Repeat ' + n + '×'; $('#cRepN').setAttribute('aria-pressed', n > 1); toast('Repeat ' + n + '×'); if (seg) seg.left = Math.min(seg.left, n - 1); repLeft = Math.min(repLeft, n - 1); }
+const reps = () => ui.rep || Infinity;
+const repLabel = () => ui.rep ? 'Repeat ' + ui.rep + '×' : 'Repeat ∞';
+function setRep(n) {
+  ui.rep = n; save(); $('#cRepN').textContent = repLabel(); $('#cRepN').setAttribute('aria-pressed', n !== 1);
+  toast(n ? `Each line plays ${n}×` : 'Loop the line until you move on');
+  const cap = l => ui.rep ? Math.min(l, ui.rep - 1) : Infinity;
+  if (seg) seg.left = cap(seg.left); repLeft = cap(repLeft);
+}
+function togglePlay() {
+  if (!ready) return toast('Load a video first');
+  if (playing()) { player.pauseVideo(); return; }
+  if (active < 0) { playCursor(); return; }
+  player.playVideo();
+}
+/* playhead: a vertical line that sweeps across the active line as it is spoken */
+function playhead(t) {
+  if (active < 0) return;
+  const ls = L().lines, l = ls[active]; if (!l) return;
+  const s0 = l.t ?? 0, e0 = endOf(active), f = e0 === Infinity ? 0 : Math.max(0, Math.min(1, (t - s0) / (e0 - s0)));
+  for (const host of [$('#ln' + active + ' .body'), $('#cur')]) {
+    if (!host) continue;
+    let ph = host.querySelector(':scope > .phd');
+    if (!ph) { ph = document.createElement('div'); ph.className = 'phd'; ph.innerHTML = '<i></i>'; host.appendChild(ph); }
+    ph.style.setProperty('--f', f);
+  }
+}
 function togglePause() { ui.pause = !ui.pause; pausedFor = -1; save(); $('#cPause').setAttribute('aria-pressed', ui.pause); toast('Pause each line: ' + (ui.pause ? 'on' : 'off')); }
 function setActive(i, follow) {
   document.querySelectorAll('.ln.on').forEach(x => x.classList.remove('on'));
@@ -233,7 +259,7 @@ function render() {
   const v = L();
   $('#vTitle').textContent = v.title;
   renderPick();
-  $('#cPause').setAttribute('aria-pressed', ui.pause); $('#cRepN').textContent = 'Repeat ' + ui.rep + '×'; $('#cRepN').setAttribute('aria-pressed', ui.rep > 1); $('#cLat').setAttribute('aria-pressed', ui.lat); $('#cEn').setAttribute('aria-pressed', ui.en);
+  $('#cPause').setAttribute('aria-pressed', ui.pause); $('#cRepN').textContent = repLabel(); $('#cRepN').setAttribute('aria-pressed', ui.rep !== 1); $('#cLat').setAttribute('aria-pressed', ui.lat); $('#cEn').setAttribute('aria-pressed', ui.en);
   $('#cRate').value = String(ui.rate);
   $('#tr').innerHTML = (v.sample ? '<p class="note" style="padding:8px">Sample: a short bit written for this app. Tap any word or press English.</p>' : '') + v.lines.map(lineHTML).join('');
   if (active >= 0) setActive(active, false);
@@ -381,7 +407,7 @@ $('#cRep').onclick = () => playLine(active >= 0 ? active : 0);
 $('#cPrev').onclick = () => playLine(Math.max(0, active - 1));
 $('#cNext').onclick = () => playLine(Math.min(L().lines.length - 1, active + 1));
 $('#cPause').onclick = togglePause;
-$('#cRepN').onclick = () => setRep(ui.rep % 3 + 1);
+$('#cRepN').onclick = () => setRep({ 1: 2, 2: 3, 3: 0, 0: 1 }[ui.rep] ?? 1);
 $('#cKeys').onclick = () => { const k = $('#keys'); k.hidden = !k.hidden; $('#cKeys').setAttribute('aria-pressed', !k.hidden); };
 $('#cRate').onchange = e => { ui.rate = +e.target.value; save(); try { player.setPlaybackRate(ui.rate); } catch (err) {} };
 $('#cLat').onclick = () => { ui.lat = !ui.lat; save(); render(); };
@@ -390,7 +416,7 @@ $('#cAll').onclick = translateAll;
 let last1 = 0, last1Line = -1;
 const KEYS = {
   Numpad5: () => moveCursor(-1), Numpad2: () => moveCursor(1),
-  Numpad0: () => active >= 0 ? repeatActive() : toast('Nothing played yet — press Enter to play the highlighted line'),
+  Numpad0: togglePlay,
   NumpadEnter: playCursor,
   Numpad1: () => {
     // one tap repeats the active line; a quick second tap jumps to the line before it
@@ -401,15 +427,16 @@ const KEYS = {
   Numpad3: () => playLine(active + 1), Numpad4: () => playLine(active - 1),
   Numpad6: peekCursor, Numpad7: cursorHome,
   Numpad8: togglePause,
-  Numpad9: () => { playLine(active >= 0 ? active : 0, 0.6, true); toast('Slow replay'); },
-  Digit1: () => setRep(1), Digit2: () => setRep(2), Digit3: () => setRep(3)
+  Numpad9: () => { playLine(active >= 0 ? active : 0, 0.6, true); toast('Slow replay'); }
 };
 addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('input,textarea,select') || $('#tab-watch').hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+  // Shift + 1…9 above the letters: play each line that many times; Shift + 0: loop forever
+  if (e.shiftKey && /^Digit\d$/.test(e.code)) { e.preventDefault(); if (!e.repeat) setRep(+e.code.slice(5)); return; }
   const f = KEYS[e.code];
   if (f) { e.preventDefault(); if (!e.repeat) f(); return; }
   const onBtn = e.target.closest && e.target.closest('button,a');
-  if (e.key === ' ' && ready) { e.preventDefault(); if (seg && seg.rate) try { player.setPlaybackRate(ui.rate); } catch (er) {} seg = null; playing() ? player.pauseVideo() : player.playVideo(); }
+  if (e.key === ' ') { e.preventDefault(); togglePlay(); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); moveCursor(-1); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); moveCursor(1); }
   else if (e.key === 'Enter' && !onBtn) { e.preventDefault(); playCursor(); }
