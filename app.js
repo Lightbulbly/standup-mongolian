@@ -176,12 +176,13 @@ const endOf = i => { const ls = L().lines; return ls[i + 1] && ls[i + 1].t != nu
 function onState(ev) {
   if (ev.data === 1 && pausedFor === active) pausedFor = -2;
   const pi = $('#bPlayI'); if (pi) pi.textContent = ev.data === 1 || ev.data === 3 ? '❚❚' : '▶';
+  playState(ev.data === 1 || ev.data === 3);
   try { const d = player.getVideoData(), v = L(); if (d && d.title && v.yt === d.video_id && (v.title === 'YouTube video' || v.title === 'Untitled set')) { v.title = d.title; save(); $('#vTitle').textContent = v.title; renderPick(); renderLib(); } } catch (e) {}
 }
 /* segment playback (one line or one word, repeated ui.rep times) */
 let seg = null, repFor = -1, repLeft = 0;
 let toastT = 0;
-function toast(m) { const el = $('#toast'); el.textContent = m; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 1400); }
+function toast(m, ms) { const el = $('#toast'); el.textContent = m; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, ms || 1400); }
 function playSeg(s0, e0, i, kind, rate) {
   if (!ready) return;
   if (seg && seg.rate) try { player.setPlaybackRate(ui.rate); } catch (e) {}
@@ -232,11 +233,13 @@ function playLine(i, rate, keepSel) {
 let cursor = -1, cursorMoved = false;
 const phone = matchMedia('(max-width:860px)');
 // bring a line into view; on phones keep it clear of the pinned video panel
+let progScroll = 0;
 // centre a line inside the transcript box only (never scroll the page itself)
 function showLine(el) {
   const tr = $('#tr'); if (!el || !tr.contains(el)) return;
   if (tr.scrollHeight <= tr.clientHeight + 2) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
   const r = el.getBoundingClientRect(), b = tr.getBoundingClientRect();
+  progScroll = Date.now();
   tr.scrollTo({ top: tr.scrollTop + (r.top - b.top) - (tr.clientHeight - r.height) / 2, behavior: 'smooth' });
 }
 function markCursor(scroll) {
@@ -334,6 +337,10 @@ function hud() {
     if (m === 'en') b.setAttribute('aria-pressed', ui.en);
   });
 }
+function playState(on) {
+  document.querySelectorAll('.ln.playing,.ln.paused').forEach(x => x.classList.remove('playing', 'paused'));
+  const el = $('#ln' + active); if (el) el.classList.add(on ? 'playing' : 'paused');
+}
 function setActive(i, follow) {
   document.querySelectorAll('.ln.on').forEach(x => x.classList.remove('on'));
   document.querySelectorAll('#tr .w.sd').forEach(x => x.classList.remove('sd'));
@@ -345,6 +352,7 @@ function setActive(i, follow) {
   $('#cur').innerHTML = l ? `<span class="lab">NOW · line ${i + 1} of ${L().lines.length}</span><p class="mn">${tokens(l.mn, i)}</p>${ui.lat ? `<p class="lat">${esc(lat(l.mn))}</p>` : ''}${enHTML(l, true)}` : '<p class="note">The line being spoken shows here.</p>';
   if (!cursorMoved) cursor = i;
   markCursor(false);
+  playState(playing());
 }
 ['wheel', 'touchmove'].forEach(ev => addEventListener(ev, () => { lastUserScroll = Date.now(); }, { passive: true }));
 
@@ -509,7 +517,44 @@ function tab(n) {
 document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) tab(b.dataset.tab); });
 function openLesson(i) { cur = i; active = -1; cursor = -1; cursorMoved = false; pausedFor = -1; seg = null; save(); render(); showVideo(); $('#gloss').hidden = true; tab('watch'); window.scrollTo(0, 0); }
 $('#pick').onchange = e => openLesson(+e.target.value);
+/* phone: scroll highlights the middle line; tap plays, tap again pauses, double-tap repeats; hold a word for its meaning */
+let tapLine = -1, tapT = 0, holdT = null, held = false, holdX = 0, holdY = 0;
+function phoneTap(i) {
+  const t = Date.now();
+  if (i === tapLine && t - tapT < 330) { tapT = 0; playLine(i); toast('Repeat'); return; }
+  tapLine = i; tapT = t;
+  if (i === active && ready) {
+    if (playing()) { player.pauseVideo(); return; }
+    if (pausedFor === active || now() >= endOf(active) - 0.15) { playLine(i); return; }
+    player.playVideo(); return;
+  }
+  playLine(i);
+}
+$('#tr').addEventListener('touchstart', e => {
+  const w = e.target.closest('.w'); held = false; if (!w || !phone.matches) return;
+  holdX = e.touches[0].clientX; holdY = e.touches[0].clientY; w.classList.add('hold');
+  holdT = setTimeout(() => { held = true; w.classList.remove('hold'); gloss(w); }, 450);
+}, { passive: true });
+$('#tr').addEventListener('touchmove', e => { if (holdT && (Math.abs(e.touches[0].clientX - holdX) > 8 || Math.abs(e.touches[0].clientY - holdY) > 8)) { clearTimeout(holdT); holdT = null; document.querySelectorAll('.w.hold').forEach(x => x.classList.remove('hold')); } }, { passive: true });
+$('#tr').addEventListener('touchend', () => { clearTimeout(holdT); holdT = null; document.querySelectorAll('.w.hold').forEach(x => x.classList.remove('hold')); }, { passive: true });
+$('#tr').addEventListener('contextmenu', e => { if (phone.matches) e.preventDefault(); });
+let pickRAF = 0;
+$('#tr').addEventListener('scroll', () => {
+  if (!phone.matches || Date.now() - progScroll < 600) return;
+  cancelAnimationFrame(pickRAF);
+  pickRAF = requestAnimationFrame(() => {
+    const tr = $('#tr'), b = tr.getBoundingClientRect(), mid = b.top + tr.clientHeight / 2;
+    let best = -1, bd = 1e9;
+    for (const el of tr.querySelectorAll('.ln')) { const r = el.getBoundingClientRect(), d = Math.abs((r.top + r.bottom) / 2 - mid); if (d < bd) { bd = d; best = +el.id.slice(2); } }
+    if (best >= 0 && best !== cursor) { cursor = best; cursorMoved = best !== active; markCursor(false); }
+  });
+}, { passive: true });
 $('#tr').addEventListener('click', e => {
+  if (phone.matches) {
+    if (held) { held = false; return; }
+    const row = e.target.closest('.ln'); if (row) phoneTap(+row.id.slice(2));
+    return;
+  }
   const w = e.target.closest('.w'); if (w) return gloss(w);
   const s = e.target.closest('[data-seek]'); if (s) { playLine(+s.dataset.seek); return; }
   const pb = e.target.closest('[data-play]'); if (pb) { playLine(+pb.dataset.play); return; }
@@ -543,7 +588,7 @@ $('#bPlay').onclick = playTap;
 $('#tapv').onclick = togglePlay;
 $('#bPrev').onclick = () => playLine(active - 1);
 $('#bNext').onclick = () => playLine(active + 1);
-$('#bMore').onclick = () => { hud(); $('#more').hidden = false; $('#scrim').hidden = false; };
+$('#bMore').onclick = $('#hMore').onclick = () => { hud(); $('#more').hidden = false; $('#scrim').hidden = false; };
 (() => {
   // Repeat: tap = repeat line, double-tap = previous line, hold = slow replay
   const b = $('#bRep'); let t0 = 0, hold = null, held = false, lastTap = 0, lastLine = -1;
@@ -570,6 +615,7 @@ $('#more').addEventListener('click', e => {
   if (m === 'lat') $('#cLat').click();
   if (m === 'en') $('#cEn').click();
   if (m === 'words' || m === 'add' || m === 'settings') { tab(m); return; }
+  if (m === 'prev' || m === 'next') { $('#more').hidden = true; $('#scrim').hidden = true; playLine(active + (m === 'next' ? 1 : -1)); return; }
   if (m === 'all') { $('#more').hidden = true; $('#scrim').hidden = true; translateAll(); toast('Translating all lines…'); }
   hud();
 });
@@ -577,6 +623,7 @@ try {
   const ios = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (ios && !navigator.standalone && !LS.get('sm.instx', false) && phone.matches) $('#install').hidden = false;
 } catch (e) {}
+if (phone.matches && !LS.get('sm.tip1', false)) setTimeout(() => { toast('Tap a line to play · hold a word for its meaning', 4500); LS.set('sm.tip1', true); }, 1200);
 $('#instX').onclick = () => { $('#install').hidden = true; LS.set('sm.instx', true); };
 $('#cRep').onclick = () => playLine(active >= 0 ? active : 0);
 $('#cPrev').onclick = () => playLine(Math.max(0, active - 1));
