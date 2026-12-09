@@ -112,16 +112,18 @@ function seek(t, play) { if (!ready) return; player.seekTo(Math.max(0, t), true)
 let active = -1, pausedFor = -1, lastUserScroll = 0, stopAt = null;
 function lineAt(t) {
   const ls = L().lines; let lo = 0, hi = ls.length - 1, ans = -1;
-  while (lo <= hi) { const m = (lo + hi) >> 1; if ((ls[m].t ?? 0) <= t + 0.15) { ans = m; lo = m + 1; } else hi = m - 1; }
+  while (lo <= hi) { const m = (lo + hi) >> 1; if ((ls[m].t ?? 0) <= t + 0.02) { ans = m; lo = m + 1; } else hi = m - 1; }
   return ans;
 }
-const endOf = i => { const ls = L().lines; return ls[i].e ?? (ls[i + 1] ? ls[i + 1].t : Infinity); };
+const endOf = i => { const ls = L().lines; return ls[i + 1] && ls[i + 1].t != null ? ls[i + 1].t : (ls[i].e ?? Infinity); };
 function onState(ev) {
   if (ev.data === 1 && pausedFor === active) pausedFor = -2;
   try { const d = player.getVideoData(), v = L(); if (d && d.title && v.yt === d.video_id && (v.title === 'YouTube video' || v.title === 'Untitled set')) { v.title = d.title; save(); $('#vTitle').textContent = v.title; renderPick(); renderLib(); } } catch (e) {}
 }
 /* segment playback (one line or one word, repeated ui.rep times) */
-let seg = null, repFor = -1, repLeft = 0, focusW = null;
+let seg = null, repFor = -1, repLeft = 0;
+let toastT = 0;
+function toast(m) { const el = $('#toast'); el.textContent = m; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 1400); }
 function playSeg(s0, e0, i, kind, rate) {
   if (!ready) return;
   if (seg && seg.rate) try { player.setPlaybackRate(ui.rate); } catch (e) {}
@@ -138,65 +140,31 @@ setInterval(() => {
       else {
         const k = seg; seg = null;
         if (k.rate) try { player.setPlaybackRate(ui.rate); } catch (e) {}
-        if (k.kind === 'line') { repFor = k.i; repLeft = 0; }
-        if (k.kind === 'word' || ui.pause) { player.pauseVideo(); pausedFor = k.kind === 'line' ? k.i : -3; if (active !== k.i) setActive(k.i, false); return; }
+        repFor = k.i; repLeft = 0;
+        if (ui.pause) { player.pauseVideo(); pausedFor = k.i; }
       }
     }
-    if (seg && pl) {
-      const i = lineAt(t); if (i !== active && seg.kind !== 'word') setActive(i, true);
-      if (seg.kind === 'line') { const x = wordAt(t); if (x && x.i === seg.i && (!focusW || x.k !== focusW.k || x.i !== focusW.i)) { focusW = x; markWord(x); } }
-    }
-    if (seg) return;
+    return;
   }
-  if (pl && active >= 0 && pausedFor !== -2 && pausedFor !== active && t >= endOf(active) - 0.08) {
+  if (!pl) return;
+  const i = lineAt(t);
+  // end of the active line: reached its last moment, or already crossed into the next line between checks
+  if (active >= 0 && pausedFor !== -2 && pausedFor !== active && (t >= endOf(active) - 0.06 || i > active)) {
     if (repFor !== active) { repFor = active; repLeft = ui.rep - 1; }
     if (repLeft > 0) { repLeft--; seek(L().lines[active].t ?? 0, true); return; }
-    if (ui.pause) { player.pauseVideo(); pausedFor = active; return; }
+    if (ui.pause) {
+      player.pauseVideo(); pausedFor = active;
+      if (i > active) seek(Math.max(L().lines[active].t ?? 0, endOf(active) - 0.03));
+      return;
+    }
   }
-  const i = lineAt(t);
-  if (i !== active && pl) { if (pausedFor === -2) pausedFor = -1; setActive(i, true); }
-  if (pl) { const x = wordAt(t); if (x && (!focusW || x.i !== focusW.i || x.k !== focusW.k)) { focusW = x; markWord(x); } }
-}, 120);
+  if (i !== active) { if (pausedFor === -2) pausedFor = -1; setActive(i, true); }
+}, 50);
 
-/* estimated word timings: spread each line's time over its letters */
-const wt = new Map();
-function words(i) {
-  const l = L().lines[i]; if (!l) return [];
-  const key = L().id + ':' + i + ':' + l.mn.length; if (wt.has(key)) return wt.get(key);
-  let pos = 0; const ws = [];
-  l.mn.split(WRE).forEach((p, j) => { if (j % 2) ws.push({ w: p, a: pos, b: pos + p.length, k: ws.length, i }); pos += p.length; });
-  const total = Math.max(1, pos), s0 = l.t ?? 0, e1 = endOf(i), e0 = (e1 === Infinity || e1 <= s0) ? s0 + Math.max(1.5, total * 0.07) : e1;
-  ws.forEach(x => { x.s = s0 + (e0 - s0) * x.a / total; x.e = s0 + (e0 - s0) * x.b / total; });
-  wt.set(key, ws); return ws;
-}
-function wordAt(t) {
-  const i = lineAt(t); if (i < 0) return words(0)[0] || null;
-  const ws = words(i); let r = ws[0] || null;
-  for (const x of ws) if (x.s <= t) r = x;
-  return r;
-}
-function neighbor(x, d) {
-  if (!x) return null;
-  const ws = words(x.i);
-  if (ws[x.k + d]) return ws[x.k + d];
-  for (let i = x.i + d; i >= 0 && i < L().lines.length; i += d) { const w2 = words(i); if (w2.length) return d < 0 ? w2[w2.length - 1] : w2[0]; }
-  return null;
-}
-function markWord(x) {
-  document.querySelectorAll('.w.spk').forEach(b => b.classList.remove('spk'));
-  if (x) document.querySelectorAll(`.w[data-l="${x.i}"][data-k="${x.k}"]`).forEach(b => b.classList.add('spk'));
-}
-function playWord(x) {
-  if (!x) return toast('No word there');
-  focusW = x; setActive(x.i, true); markWord(x);
-  const ls = L().lines[x.i].t ?? 0;
-  playSeg(Math.max(ls, x.s - 0.15), x.e + 0.3, x.i, 'word');
-  toast('Word: ' + x.w + (ui.rep > 1 ? ' ×' + ui.rep : ''));
-}
 function playLine(i, rate, keepSel) {
   const ls = L().lines; if (!ls.length) return;
   if (i < 0 || i >= ls.length) return toast(i < 0 ? 'Already at the first line' : 'That was the last line');
-  focusW = null; markWord(null); if (!keepSel) cursorMoved = false; setActive(i, true);
+  if (!keepSel) cursorMoved = false; setActive(i, true);
   const e = endOf(i);
   playSeg(ls[i].t ?? 0, e === Infinity ? (ls[i].t ?? 0) + 6 : e, i, 'line', rate);
   if (!ready) toast('Load a video first');
@@ -222,8 +190,6 @@ const playCursor = () => playLine(cursor >= 0 ? cursor : (active >= 0 ? active :
 const repeatActive = () => playLine(active >= 0 ? active : 0, 0, true);
 function cursorHome() { cursor = active; cursorMoved = false; markCursor(true); toast('Back to the active line'); }
 function peekCursor() { const i = cursor >= 0 ? cursor : active; if (i >= 0) translateLine(i).catch(() => {}); }
-let toastT = 0;
-function toast(m) { const el = $('#toast'); el.textContent = m; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 1400); }
 function setRep(n) { ui.rep = n; save(); $('#cRepN').textContent = 'Repeat ' + n + '×'; $('#cRepN').setAttribute('aria-pressed', n > 1); toast('Repeat ' + n + '×'); if (seg) seg.left = Math.min(seg.left, n - 1); repLeft = Math.min(repLeft, n - 1); }
 function togglePause() { ui.pause = !ui.pause; pausedFor = -1; save(); $('#cPause').setAttribute('aria-pressed', ui.pause); toast('Pause each line: ' + (ui.pause ? 'on' : 'off')); }
 function setActive(i, follow) {
@@ -233,7 +199,6 @@ function setActive(i, follow) {
   if (el) { el.classList.add('on'); if (follow && Date.now() - lastUserScroll > 3000) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
   const l = L().lines[i];
   $('#cur').innerHTML = l ? `<p class="mn">${tokens(l.mn, i)}</p>${ui.lat ? `<p class="lat">${esc(lat(l.mn))}</p>` : ''}${enHTML(l, true)}` : '<p class="note">The line being spoken shows here.</p>';
-  if (focusW && focusW.i === i) markWord(focusW);
   if (!cursorMoved) cursor = i;
   markCursor(false);
 }
@@ -393,11 +358,11 @@ function tab(n) {
   if (n === 'settings') { $('#sEmail').value = set.email; $('#sKey').value = set.key ? '••••••••' + set.key.slice(-4) : ''; $('#sModel').value = set.model; }
 }
 document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) tab(b.dataset.tab); });
-function openLesson(i) { cur = i; active = -1; cursor = -1; cursorMoved = false; pausedFor = -1; seg = null; focusW = null; wt.clear(); save(); render(); showVideo(); $('#gloss').hidden = true; tab('watch'); window.scrollTo(0, 0); }
+function openLesson(i) { cur = i; active = -1; cursor = -1; cursorMoved = false; pausedFor = -1; seg = null; save(); render(); showVideo(); $('#gloss').hidden = true; tab('watch'); window.scrollTo(0, 0); }
 $('#pick').onchange = e => openLesson(+e.target.value);
 $('#tr').addEventListener('click', e => {
   const w = e.target.closest('.w'); if (w) return gloss(w);
-  const s = e.target.closest('[data-seek]'); if (s) { const i = +s.dataset.seek; pausedFor = -1; seek(L().lines[i].t ?? 0, true); setActive(i, false); return; }
+  const s = e.target.closest('[data-seek]'); if (s) { playLine(+s.dataset.seek); return; }
   const t = e.target.dataset.tr; if (t != null) translateLine(+t).catch(() => {});
 });
 $('#cur').addEventListener('click', e => { const w = e.target.closest('.w'); if (w) gloss(w); });
@@ -427,7 +392,7 @@ addEventListener('keydown', e => {
   const f = KEYS[e.code];
   if (f) { e.preventDefault(); f(); return; }
   const onBtn = e.target.closest && e.target.closest('button,a');
-  if (e.key === ' ' && ready) { e.preventDefault(); if (seg && seg.rate) try { player.setPlaybackRate(ui.rate); } catch (er) {} seg = null; playing() ? player.pauseVideo() : (pausedFor = -2, player.playVideo()); }
+  if (e.key === ' ' && ready) { e.preventDefault(); if (seg && seg.rate) try { player.setPlaybackRate(ui.rate); } catch (er) {} seg = null; playing() ? player.pauseVideo() : player.playVideo(); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); moveCursor(-1); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); moveCursor(1); }
   else if (e.key === 'Enter' && !onBtn) { e.preventDefault(); playCursor(); }
