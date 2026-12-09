@@ -18,7 +18,7 @@ Plain static site. No framework, no build step, no package.json.
 | `manifest.json`, `icons/` | Home Screen web app (PWA) manifest and icons. |
 | `tests/` | Playwright browser tests (see below). |
 
-**Every change to `app.js` or `mongolian.js` must bump the `?v=N` query on their `<script>` tags in `index.html`** (currently `v=23`) — GitHub Pages caches scripts and phones otherwise keep the old version.
+**Every change to `app.js` or `mongolian.js` must bump the `?v=N` query on their `<script>` tags in `index.html`** (currently `v=24`) — GitHub Pages caches scripts and phones otherwise keep the old version.
 
 Branches: `main` is live. `mobile-ios` was used to build the iPhone layout and is currently identical to `main`.
 
@@ -66,12 +66,16 @@ Layout, top to bottom: header (lesson picker, Words, ＋ Add, ⋯ More) → vide
 
 | Gesture | Action |
 |---|---|
-| Scroll the transcript | Highlights the line in the middle |
 | Tap a line | Play it |
 | Tap the playing line | Pause; tap again resumes (or replays if the line had finished) |
-| Hold a line away from its words (450 ms) | Repeat it from the start |
-| Swipe a line left / right | Play the next / previous line |
+| Short swipe up / down (< 140 px, < 400 ms) | Play the next / previous line |
+| Long or fast swipe | Glide through the transcript; the middle line is highlighted (tap to play) |
+| Hold a line away from its words (450 ms), let go | Repeat it from the start |
+| Hold a line, then drag up / down | Move one line per 40 px; let go to play the line you land on |
+| Swipe a line left / right | English under that line / Mongolian only |
 | Hold a word (450 ms) | Word card (bottom sheet) |
+
+The app owns vertical scrolling in the phone transcript (`touch-action:none` plus its own drag and glide), so it can tell a short flick from a long one. Set `scrollTop` with `scrollTo({behavior:'instant'})` there: the transcript has `scroll-behavior:smooth`.
 
 There is no double-tap gesture (replaced by hold, at the owner's request). The active line's tag says what a tap will do: NOW · tap to pause, PAUSED · tap to resume, DONE · tap to replay.
 

@@ -566,10 +566,17 @@ function tab(n) {
 document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) tab(b.dataset.tab); });
 function openLesson(i) { cur = i; active = -1; cursor = -1; cursorMoved = false; pausedFor = -1; seg = null; save(); render(); showVideo(); $('#gloss').hidden = true; tab('watch'); window.scrollTo(0, 0); }
 $('#pick').onchange = e => openLesson(+e.target.value);
-/* phone: scroll highlights the middle line; tap plays, tap again pauses; hold the line (away from the words) repeats it
-   from the start; hold a word for its meaning; swipe a line left for the next line, right for the previous one */
-let holdT = null, held = false, holdX = 0, holdY = 0, swRow = null;
-const HOLD_MS = 450;
+/* phone gestures on the transcript. The app owns vertical scrolling here (touch-action:none), so it can tell
+   a short flick from a long one:
+   - tap a line: play it · tap the playing line: pause / resume / replay
+   - hold a word: its meaning
+   - hold a line away from its words and let go: repeat it from the start
+   - hold a line, then drag up/down: move one line at a time; let go to play the line you land on
+   - short swipe up / down: play the next / previous line
+   - long or fast swipe: glide through the transcript (the middle line is highlighted; tap to play)
+   - swipe left: show this line in English · swipe right: Mongolian only */
+let holdT = null, held = false;
+const HOLD_MS = 450, SHORT_PX = 140, SHORT_MS = 400, STEP_PX = 40;
 function phoneTap(i) {
   if (i === active && ready) {
     if (playing()) { player.pauseVideo(); return; }
@@ -578,28 +585,71 @@ function phoneTap(i) {
   }
   playLine(i);
 }
+// English under one line (left swipe) or back to Mongolian only (right swipe)
+async function lineEnglish(i, show) {
+  const l = L().lines[i]; if (!l) return;
+  const c = cache['l:' + l.mn];
+  if (!show) {
+    if (ui.en) { ui.en = false; Object.values(cache).forEach(x => { if (x && typeof x === 'object' && 'open' in x) x.open = false; }); save(); render(); toast('Mongolian only'); return; }
+    if (c && c.open) { c.open = false; save(); redrawLine(i); }
+    toast('Mongolian only'); return;
+  }
+  toast('English');
+  if (c) { if (!ui.en && !c.open) { c.open = true; save(); redrawLine(i); } return; }
+  try { await translateLine(i); } catch (e) {}
+}
+let glideRAF = 0;
+function glide(v) { // v in px per ms; positive = content moves up (scroll down)
+  cancelAnimationFrame(glideRAF);
+  const tr = $('#tr'); let last = performance.now();
+  const step = t => {
+    const dt = Math.min(40, t - last); last = t;
+    tr.scrollTo({ top: tr.scrollTop + v * dt, behavior: 'instant' }); v *= Math.pow(0.996, dt);
+    if (Math.abs(v) > 0.03 && tr.scrollTop > 0 && tr.scrollTop < tr.scrollHeight - tr.clientHeight) glideRAF = requestAnimationFrame(step);
+  };
+  glideRAF = requestAnimationFrame(step);
+}
 const unhold = () => { clearTimeout(holdT); holdT = null; document.querySelectorAll('.w.hold,.ln.lhold').forEach(x => x.classList.remove('hold', 'lhold')); };
+let g = null; // the gesture in progress
 $('#tr').addEventListener('touchstart', e => {
-  held = false; swRow = null; if (!phone.matches || e.touches.length > 1) return;
-  const w = e.target.closest('.w'), row = e.target.closest('.ln'); if (!w && !row) return;
-  holdX = e.touches[0].clientX; holdY = e.touches[0].clientY; swRow = row;
-  if (w) { w.classList.add('hold'); holdT = setTimeout(() => { held = true; unhold(); gloss(w); }, HOLD_MS); return; }
-  // holding the line itself (not a word): repeat it from the start
-  row.classList.add('lhold');
-  holdT = setTimeout(() => { held = true; unhold(); playLine(+row.id.slice(2)); toast('Repeat'); }, HOLD_MS);
+  held = false; g = null; cancelAnimationFrame(glideRAF);
+  if (!phone.matches || e.touches.length > 1) return;
+  const p = e.touches[0], w = e.target.closest('.w'), row = e.target.closest('.ln');
+  g = { mode: 'pending', x0: p.clientX, y0: p.clientY, t0: performance.now(), top0: $('#tr').scrollTop, row, i: row ? +row.id.slice(2) : -1, w, pts: [[performance.now(), p.clientY]] };
+  if (w) { w.classList.add('hold'); holdT = setTimeout(() => { held = true; unhold(); if (g) g.mode = 'done'; gloss(w); }, HOLD_MS); return; }
+  if (row) holdT = setTimeout(() => { holdT = null; if (!g || g.mode !== 'pending') return; g.mode = 'hold'; row.classList.add('lhold'); }, HOLD_MS);
 }, { passive: true });
-$('#tr').addEventListener('touchmove', e => { if (holdT && (Math.abs(e.touches[0].clientX - holdX) > 8 || Math.abs(e.touches[0].clientY - holdY) > 8)) unhold(); }, { passive: true });
+$('#tr').addEventListener('touchmove', e => {
+  if (!g || !phone.matches) return;
+  e.preventDefault();
+  const p = e.touches[0], dx = p.clientX - g.x0, dy = p.clientY - g.y0, far = Math.abs(dx) > 8 || Math.abs(dy) > 8;
+  g.pts.push([performance.now(), p.clientY]); if (g.pts.length > 6) g.pts.shift();
+  if (g.mode === 'pending' && far) { unhold(); g.mode = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'; }
+  if (g.mode === 'hold' && far) { g.mode = 'scrub'; g.to = g.i; }
+  if (g.mode === 'v') $('#tr').scrollTo({ top: g.top0 - dy, behavior: 'instant' }); // the transcript scrolls smoothly by default: follow the finger exactly
+  if (g.mode === 'scrub') {
+    const n = L().lines.length, to = Math.max(0, Math.min(n - 1, g.i + Math.trunc(-dy / STEP_PX)));
+    if (to !== g.to) { g.to = to; cursor = to; cursorMoved = to !== active; markCursor(true); }
+  }
+}, { passive: false });
 $('#tr').addEventListener('touchend', e => {
-  unhold();
-  const row = swRow; swRow = null; if (!row || !phone.matches) return;
-  const p = e.changedTouches[0], dx = p.clientX - holdX, dy = p.clientY - holdY;
-  if (Math.abs(dx) < 50 || Math.abs(dx) < 2 * Math.abs(dy)) return;
-  held = true; // a swipe is not a tap
-  const i = +row.id.slice(2) + (dx < 0 ? 1 : -1);
-  if (i >= 0 && i < L().lines.length) toast(dx < 0 ? 'Next line' : 'Previous line');
-  playLine(i);
+  const k = g; g = null; unhold(); if (!k || !phone.matches) return;
+  const p = e.changedTouches[0], dx = p.clientX - k.x0, dy = p.clientY - k.y0, dt = performance.now() - k.t0;
+  if (k.mode === 'pending' || k.mode === 'done') return; // a tap (handled by click) or a word card
+  held = true; // anything else is not a tap
+  if (k.mode === 'hold') { playLine(k.i); toast('Repeat'); return; }
+  if (k.mode === 'scrub') { playLine(k.to); return; }
+  if (k.mode === 'h') { if (Math.abs(dx) >= 50 && k.i >= 0) lineEnglish(k.i, dx < 0); return; }
+  // vertical
+  const a = k.pts[0], b = k.pts[k.pts.length - 1], v = b[0] > a[0] ? -(b[1] - a[1]) / (b[0] - a[0]) : 0;
+  if (Math.abs(dy) < SHORT_PX && dt < SHORT_MS && Math.abs(dy) > 12) {
+    const base = active >= 0 ? active : (cursor >= 0 ? cursor : 0), i = base + (dy < 0 ? 1 : -1);
+    if (i >= 0 && i < L().lines.length) toast(dy < 0 ? 'Next line' : 'Previous line');
+    playLine(i); return;
+  }
+  if (Math.abs(v) > 0.4) glide(v);
 }, { passive: true });
-$('#tr').addEventListener('touchcancel', unhold, { passive: true });
+$('#tr').addEventListener('touchcancel', () => { g = null; unhold(); }, { passive: true });
 $('#tr').addEventListener('contextmenu', e => { if (phone.matches) e.preventDefault(); });
 let pickRAF = 0;
 $('#tr').addEventListener('scroll', () => {

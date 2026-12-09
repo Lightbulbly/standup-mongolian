@@ -14,7 +14,7 @@ async def main():
             cdp = await ctx.new_cdp_session(pg)
 
             async def into_view(i):
-                await pg.evaluate(f"(()=>{{const tr=document.getElementById('tr'),el=document.getElementById('ln{i}');const r=el.getBoundingClientRect(),b=tr.getBoundingClientRect();if(r.top<b.top+20||r.bottom>b.bottom-20)tr.scrollTop+=r.top-b.top-tr.clientHeight/2+r.height/2}})()")
+                await pg.evaluate(f"(()=>{{const tr=document.getElementById('tr'),el=document.getElementById('ln{i}');const r=el.getBoundingClientRect(),b=tr.getBoundingClientRect();if(r.top<b.top+20||r.bottom>b.bottom-20)tr.scrollTo({{top:tr.scrollTop+r.top-b.top-tr.clientHeight/2+r.height/2,behavior:'instant'}})}})()")
                 await pg.wait_for_timeout(150)
             async def tap(i, scroll=True):
                 if scroll: await into_view(i)
@@ -40,16 +40,34 @@ async def main():
                 await tap(2); await pg.wait_for_timeout(120); await tap(2, False)
             s = await step(dbl, 700)
             c.ok(not seeks(s), f"double-tap no longer restarts the line: it pauses and resumes ({s['log']})")
-            async def swipe(i, dx):
-                await into_view(i); bx = await pg.locator(f'#ln{i}').bounding_box(); x, y = bx['x'] + bx['width'] / 2, bx['y'] + 10
+            async def drag(i, dx, dy, ms=120, hold=0, steps=6):
+                await into_view(i); bx = await pg.locator(f'#ln{i}').bounding_box(); x, y = bx['x'] + bx['width'] - 20, bx['y'] + 10
                 await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
-                for k in range(1, 6):
-                    await cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x + dx * k / 5, 'y': y + 2}]}); await pg.wait_for_timeout(16)
+                if hold: await pg.wait_for_timeout(hold)
+                for k in range(1, steps + 1):
+                    await cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x + dx * k / steps, 'y': y + dy * k / steps}]}); await pg.wait_for_timeout(ms // steps)
                 await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
-            s = await step(lambda: swipe(2, -120), 500)
-            c.ok(seeks(s) == [9.5] and s['active'] == 'ln3', f"swipe a line left plays the next line ({s['log']}, {s['active']})")
-            s = await step(lambda: swipe(3, 120), 500)
-            c.ok(seeks(s) == [6.5] and s['active'] == 'ln2', f"swipe a line right plays the previous line ({s['log']}, {s['active']})")
+            s = await step(lambda: drag(2, 0, -70), 500)
+            c.ok(seeks(s) == [9.5] and s['active'] == 'ln3', f"short swipe up plays the next line ({s['log']}, {s['active']})")
+            s = await step(lambda: drag(3, 0, 70), 500)
+            c.ok(seeks(s) == [6.5] and s['active'] == 'ln2', f"short swipe down plays the previous line ({s['log']}, {s['active']})")
+            s = await step(lambda: drag(2, 0, 82, ms=300, hold=600, steps=10), 500)
+            c.ok(seeks(s) == [0.5] and s['active'] == 'ln0', f"hold then drag down 2 steps moves 2 lines back and plays that line ({s['log']}, {s['active']})")
+            await pg.route('**/api.mymemory.translated.net/**', lambda r: r.fulfill(status=200, content_type='application/json', body='{"responseStatus":200,"responseData":{"translatedText":"TEST ENGLISH"}}'))
+            await drag(0, -120, 0); await pg.wait_for_timeout(500)
+            en = await pg.evaluate("document.querySelector('#ln0 .en')?.textContent || ''")
+            c.ok(len(en) > 5, f"swipe left shows the line in English ({en!r})")
+            await drag(6, -120, 0); await pg.wait_for_timeout(500)
+            en = await pg.evaluate("document.querySelector('#ln6 .en:not([data-st])')?.textContent || ''")
+            c.ok('TEST ENGLISH' in en, f"...and translates a line that has no English yet ({en!r})")
+            await drag(6, 120, 0); await pg.wait_for_timeout(300)
+            await drag(0, 120, 0); await pg.wait_for_timeout(400)
+            en = await pg.evaluate("document.querySelector('#ln0 .en:not([data-st])')?.textContent || ''")
+            c.ok(not en, f"swipe right goes back to Mongolian only ({en!r})")
+            top0 = await pg.evaluate("document.getElementById('tr').scrollTop")
+            s = await step(lambda: drag(1, 0, -300, ms=100), 2200)
+            top1 = await pg.evaluate("document.getElementById('tr').scrollTop")
+            c.ok(not seeks(s) and top1 - top0 > 300, f"a long fast swipe glides without playing (scrolled {top1 - top0:.0f}px, {s['log']})")
             s = await step(lambda: tap(4), 3500)
             c.ok(seeks(s) == [12.5] and any(abs(x - 15.5) < 0.12 for x in pauses(s)), f"a line pauses at the next timestamp ({s['log']})")
             s = await step(lambda: tap(4), 500)
