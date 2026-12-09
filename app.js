@@ -122,9 +122,11 @@ function onState(ev) {
 }
 /* segment playback (one line or one word, repeated ui.rep times) */
 let seg = null, repFor = -1, repLeft = 0, focusW = null;
-function playSeg(s0, e0, i, kind) {
+function playSeg(s0, e0, i, kind, rate) {
   if (!ready) return;
-  seg = { s: s0, e: e0, left: ui.rep - 1, i, kind }; repFor = -1; pausedFor = -1;
+  if (seg && seg.rate) try { player.setPlaybackRate(ui.rate); } catch (e) {}
+  seg = { s: s0, e: e0, left: ui.rep - 1, i, kind, rate }; repFor = -1; pausedFor = -1;
+  if (rate) try { player.setPlaybackRate(rate); } catch (e) {}
   seek(s0, true);
 }
 setInterval(() => {
@@ -135,6 +137,7 @@ setInterval(() => {
       if (seg.left > 0) { seg.left--; seek(seg.s, true); }
       else {
         const k = seg; seg = null;
+        if (k.rate) try { player.setPlaybackRate(ui.rate); } catch (e) {}
         if (k.kind === 'line') { repFor = k.i; repLeft = 0; }
         if (k.kind === 'word' || ui.pause) { player.pauseVideo(); pausedFor = k.kind === 'line' ? k.i : -3; if (active !== k.i) setActive(k.i, false); return; }
       }
@@ -190,14 +193,35 @@ function playWord(x) {
   playSeg(Math.max(ls, x.s - 0.15), x.e + 0.3, x.i, 'word');
   toast('Word: ' + x.w + (ui.rep > 1 ? ' ×' + ui.rep : ''));
 }
-function playLine(i) {
+function playLine(i, rate, keepSel) {
   const ls = L().lines; if (!ls.length) return;
   if (i < 0 || i >= ls.length) return toast(i < 0 ? 'Already at the first line' : 'That was the last line');
-  focusW = null; markWord(null); setActive(i, true);
+  focusW = null; markWord(null); if (!keepSel) cursorMoved = false; setActive(i, true);
   const e = endOf(i);
-  playSeg(ls[i].t ?? 0, e === Infinity ? (ls[i].t ?? 0) + 6 : e, i, 'line');
+  playSeg(ls[i].t ?? 0, e === Infinity ? (ls[i].t ?? 0) + 6 : e, i, 'line', rate);
   if (!ready) toast('Load a video first');
 }
+/* the selection ("cursor") is the line you are about to play; it follows playback until you move it */
+let cursor = -1, cursorMoved = false;
+function markCursor(scroll) {
+  document.querySelectorAll('.ln.cue').forEach(x => x.classList.remove('cue'));
+  const el = $('#ln' + cursor);
+  if (!el) return;
+  if (cursor !== active) el.classList.add('cue');
+  if (scroll) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+function moveCursor(d) {
+  const n = L().lines.length; if (!n) return;
+  const base = cursor >= 0 ? cursor : (active >= 0 ? active : -1);
+  const c = Math.max(0, Math.min(n - 1, base + d));
+  if (c === base && base >= 0) return toast(d < 0 ? 'Top of the list' : 'End of the list');
+  cursor = c; cursorMoved = true; lastUserScroll = Date.now(); markCursor(true);
+  toast(`Line ${c + 1} selected — press 0 to play`);
+}
+const playCursor = () => playLine(cursor >= 0 ? cursor : (active >= 0 ? active : 0));
+const repeatActive = () => playLine(active >= 0 ? active : 0, 0, true);
+function cursorHome() { cursor = active; cursorMoved = false; markCursor(true); toast('Back to the active line'); }
+function peekCursor() { const i = cursor >= 0 ? cursor : active; if (i >= 0) translateLine(i).catch(() => {}); }
 let toastT = 0;
 function toast(m) { const el = $('#toast'); el.textContent = m; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 1400); }
 function setRep(n) { ui.rep = n; save(); $('#cRepN').textContent = 'Repeat ' + n + '×'; $('#cRepN').setAttribute('aria-pressed', n > 1); toast('Repeat ' + n + '×'); if (seg) seg.left = Math.min(seg.left, n - 1); repLeft = Math.min(repLeft, n - 1); }
@@ -210,6 +234,8 @@ function setActive(i, follow) {
   const l = L().lines[i];
   $('#cur').innerHTML = l ? `<p class="mn">${tokens(l.mn, i)}</p>${ui.lat ? `<p class="lat">${esc(lat(l.mn))}</p>` : ''}${enHTML(l, true)}` : '<p class="note">The line being spoken shows here.</p>';
   if (focusW && focusW.i === i) markWord(focusW);
+  if (!cursorMoved) cursor = i;
+  markCursor(false);
 }
 ['wheel', 'touchmove'].forEach(ev => addEventListener(ev, () => { lastUserScroll = Date.now(); }, { passive: true }));
 
@@ -226,7 +252,7 @@ function enHTML(l, force) {
 }
 function lineHTML(l, i) {
   const c = cache['l:' + l.mn], shown = c && (ui.en || c.open);
-  return `<div class="ln${i === active ? ' on' : ''}" id="ln${i}"><button class="ts" data-seek="${i}" aria-label="Play from ${fmt(l.t)}">${l.t == null ? '' : fmt(l.t)}</button><div class="body"><p class="mn">${tokens(l.mn, i)}</p>${ui.lat ? `<p class="lat">${esc(lat(l.mn))}</p>` : ''}${enHTML(l)}<div class="en" data-st="${i}"></div></div><button class="trb" data-tr="${i}">${shown ? 'Hide' : 'English'}</button></div>`;
+  return `<div class="ln${i === active ? ' on' : ''}${i === cursor && i !== active ? ' cue' : ''}" id="ln${i}"><button class="ts" data-seek="${i}" aria-label="Play from ${fmt(l.t)}">${l.t == null ? '' : fmt(l.t)}</button><div class="body"><p class="mn">${tokens(l.mn, i)}</p>${ui.lat ? `<p class="lat">${esc(lat(l.mn))}</p>` : ''}${enHTML(l)}<div class="en" data-st="${i}"></div></div><button class="trb" data-tr="${i}">${shown ? 'Hide' : 'English'}</button></div>`;
 }
 function render() {
   const v = L();
@@ -367,7 +393,7 @@ function tab(n) {
   if (n === 'settings') { $('#sEmail').value = set.email; $('#sKey').value = set.key ? '••••••••' + set.key.slice(-4) : ''; $('#sModel').value = set.model; }
 }
 document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) tab(b.dataset.tab); });
-function openLesson(i) { cur = i; active = -1; pausedFor = -1; seg = null; focusW = null; wt.clear(); save(); render(); showVideo(); $('#gloss').hidden = true; tab('watch'); window.scrollTo(0, 0); }
+function openLesson(i) { cur = i; active = -1; cursor = -1; cursorMoved = false; pausedFor = -1; seg = null; focusW = null; wt.clear(); save(); render(); showVideo(); $('#gloss').hidden = true; tab('watch'); window.scrollTo(0, 0); }
 $('#pick').onchange = e => openLesson(+e.target.value);
 $('#tr').addEventListener('click', e => {
   const w = e.target.closest('.w'); if (w) return gloss(w);
@@ -386,24 +412,27 @@ $('#cRate').onchange = e => { ui.rate = +e.target.value; save(); try { player.se
 $('#cLat').onclick = () => { ui.lat = !ui.lat; save(); render(); };
 $('#cEn').onclick = () => { ui.en = !ui.en; Object.values(cache).forEach(c => { if (c && typeof c === 'object' && 'open' in c) c.open = false; }); save(); render(); };
 $('#cAll').onclick = translateAll;
-const here = () => focusW || wordAt(now());
 const KEYS = {
-  Numpad0: () => playLine(active >= 0 ? active : 0),
-  Numpad1: () => playWord(neighbor(here(), -1)),
-  Numpad2: () => playWord(here()),
-  Numpad3: () => playWord(neighbor(here(), 1)),
-  Numpad4: () => playLine(active - 1),
-  Numpad5: () => playLine(active >= 0 ? active : 0),
-  Numpad6: () => playLine(active + 1),
+  Numpad5: () => moveCursor(-1), Numpad2: () => moveCursor(1),
+  Numpad0: playCursor, NumpadEnter: playCursor,
+  Numpad1: repeatActive,
+  Numpad3: () => playLine(active + 1), Numpad4: () => playLine(active - 1),
+  Numpad6: peekCursor, Numpad7: cursorHome,
   Numpad8: togglePause,
+  Numpad9: () => { playLine(active >= 0 ? active : 0, 0.6, true); toast('Slow replay'); },
   Digit1: () => setRep(1), Digit2: () => setRep(2), Digit3: () => setRep(3)
 };
 addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('input,textarea,select') || $('#tab-watch').hidden || e.metaKey || e.ctrlKey || e.altKey) return;
   const f = KEYS[e.code];
   if (f) { e.preventDefault(); f(); return; }
-  if (e.key === ' ' && ready) { e.preventDefault(); seg = null; playing() ? player.pauseVideo() : (pausedFor = -2, player.playVideo()); }
-  else if (e.key === 'ArrowLeft') $('#cPrev').click(); else if (e.key === 'ArrowRight') $('#cNext').click();
+  const onBtn = e.target.closest && e.target.closest('button,a');
+  if (e.key === ' ' && ready) { e.preventDefault(); if (seg && seg.rate) try { player.setPlaybackRate(ui.rate); } catch (er) {} seg = null; playing() ? player.pauseVideo() : (pausedFor = -2, player.playVideo()); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); moveCursor(-1); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); moveCursor(1); }
+  else if (e.key === 'Enter' && !onBtn) { e.preventDefault(); playCursor(); }
+  else if (e.key === 'r' || e.key === 'R') repeatActive();
+  else if (e.key === 'ArrowLeft') playLine(active - 1); else if (e.key === 'ArrowRight') playLine(active + 1);
   else if (e.key === '?') $('#cKeys').click();
 });
 // clicking the video moves keyboard focus into YouTube's frame; take it back so the keys keep working
