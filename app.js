@@ -193,7 +193,7 @@ function moveCursor(d) {
   const c = Math.max(0, Math.min(n - 1, base + d));
   if (c === base && base >= 0) return toast(d < 0 ? 'Top of the list' : 'End of the list');
   cursor = c; cursorMoved = true; markCursor(true);
-  toast(`Line ${c + 1} selected — press 0 to play`);
+  toast(`Line ${c + 1} selected — press Enter to play`);
 }
 const playCursor = () => playLine(cursor >= 0 ? cursor : (active >= 0 ? active : 0));
 const repeatActive = () => playLine(active >= 0 ? active : 0, 0, true);
@@ -390,7 +390,8 @@ $('#cAll').onclick = translateAll;
 let last1 = 0, last1Line = -1;
 const KEYS = {
   Numpad5: () => moveCursor(-1), Numpad2: () => moveCursor(1),
-  Numpad0: playCursor, NumpadEnter: playCursor,
+  Numpad0: () => active >= 0 ? repeatActive() : toast('Nothing played yet — press Enter to play the highlighted line'),
+  NumpadEnter: playCursor,
   Numpad1: () => {
     // one tap repeats the active line; a quick second tap jumps to the line before it
     const t = Date.now();
