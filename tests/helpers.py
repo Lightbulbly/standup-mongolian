@@ -4,6 +4,10 @@ The tests run the real app in Playwright (Chromium) against a local static
 server. YouTube can't play in a headless/server browser, so FAKE_YT replaces
 the YouTube IFrame API with a tiny clock-driven fake player that logs every
 seek and pause into window.__log.
+
+Set window.__lag = true to make the fake behave like real YouTube's reported
+clock: getCurrentTime() only refreshes every 250 ms, so right after a seek it
+still returns the old, pre-seek time for a while.
 """
 import os, socket, subprocess, sys, time, contextlib
 
@@ -13,13 +17,14 @@ os.makedirs(OUT, exist_ok=True)
 
 FAKE_YT = r"""
 window.__log=[];
-window.YT={Player:class{constructor(el,o){this.t=0;this.st=5;this.rate=1;this.o=o;this.last=performance.now();
+window.YT={Player:class{constructor(el,o){this.t=0;this.rep=0;this.st=5;this.rate=1;this.o=o;this.last=performance.now();
+ setInterval(()=>{this.rep=this.t},250);
  setInterval(()=>{const n=performance.now();if(this.st===1)this.t+=(n-this.last)/1000*this.rate;this.last=n},20);
  setTimeout(()=>o.events.onReady({}),50)}
- getCurrentTime(){return this.t} getPlayerState(){return this.st}
+ getCurrentTime(){return window.__lag?this.rep:this.t} getPlayerState(){return this.st}
  seekTo(t){this.t=t;__log.push('seek '+t.toFixed(2))} playVideo(){this.st=1;this.o.events.onStateChange({data:1})}
  pauseVideo(){this.st=2;__log.push('pause@'+this.t.toFixed(2));this.o.events.onStateChange({data:2})}
- setPlaybackRate(r){this.rate=r} cueVideoById(){} getVideoData(){return{title:'Test',video_id:'azhJHZ2aVjQ'}}}};
+ setPlaybackRate(r){this.rate=r;__log.push('rate '+r)} cueVideoById(){} getVideoData(){return{title:'Test',video_id:'azhJHZ2aVjQ'}}}};
 """
 
 # Line i starts at 0.5 + 3*i seconds, so each line is 3 s long.

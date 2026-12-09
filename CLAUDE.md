@@ -18,7 +18,7 @@ Plain static site. No framework, no build step, no package.json.
 | `manifest.json`, `icons/` | Home Screen web app (PWA) manifest and icons. |
 | `tests/` | Playwright browser tests (see below). |
 
-**Every change to `app.js` or `mongolian.js` must bump the `?v=N` query on their `<script>` tags in `index.html`** (currently `v=22`) — GitHub Pages caches scripts and phones otherwise keep the old version.
+**Every change to `app.js` or `mongolian.js` must bump the `?v=N` query on their `<script>` tags in `index.html`** (currently `v=23`) — GitHub Pages caches scripts and phones otherwise keep the old version.
 
 Branches: `main` is live. `mobile-ios` was used to build the iPhone layout and is currently identical to `main`.
 
@@ -26,14 +26,17 @@ Branches: `main` is live. `mobile-ios` was used to build the iPhone layout and i
 
 - `localStorage`: `sm.lessons` (lessons: `{id, title, yt, local?, lines:[{t, e, mn}]}`), `sm.cache` (translations; keys `l:<line>` and `w:<line>|<word>`), `sm.deck` (saved words + spaced-repetition fields), `sm.set` (MyMemory email, optional Claude key + model), `sm.ui` (toggles, repeat count, speed), `sm.cur`.
 - IndexedDB `standup-mongolian` → store `videos`: local video/audio files keyed by lesson id.
-- Backup: Settings → download/restore a JSON file (videos are not included; a lesson whose video is missing asks for the file again).
+- Backup: Settings → download/restore a JSON file with lessons, words, translations and settings (videos and the Claude key are not included; a lesson whose video is missing asks for the file again).
+- If storage is full, `save()` drops the older half of the cached translations and retries, then warns once.
 - `navigator.storage.persist()` is requested; Safari may still clear data after 7 days without a visit unless the app is on the Home Screen.
 
 ## Core behaviour (decided — keep it this way unless asked)
 
 - **A line runs from its timestamp to the next timestamp.** The subtitle file's own end times are ignored (they often overlap or stop early).
 - **Sync loop** every 50 ms. If playback crossed into the next line between checks, pause and step back to the boundary. "Pause each line" is **on by default**.
-- **Repeat count** 1–9 or ∞ (`ui.rep`, 0 = loop).
+- **Repeat count** 1–9 or ∞ (`ui.rep`, 0 = loop). The phone chip cycles 1, 2, 3, 5, ∞.
+- **Clock** (`now()`, `seek()`, `seeking()`): real YouTube reports its time late — it refreshes only every few hundred ms and can return the pre-seek time right after a seek. So the app counts forward from the last reported time between refreshes, stops each line 80 ms early (`EARLY`), and after any seek skips line-end checks until the reported time has caught up (1 s fallback). Without this, repeats get used up in a few ticks. `tests/test_lag.py` runs the fake player with that lag (`window.__lag = true`).
+- **Debug readout**: triple-tap the line counter chip on a phone, or open the site with `?debug`. Shows reported vs smoothed time and the last seeks/pauses.
 - **Players**: YouTube IFrame API (`ytP`) or a local `<video>` (`LOCAL` adapter) behind one interface used through the `player` variable: `getCurrentTime`, `seekTo`, `playVideo`, `pauseVideo`, `getPlayerState`, `setPlaybackRate`.
 - **Highlighting**: active line = gold fill, bar and a NOW tag; selected line = blue border and a SELECTED tag; other lines fade. Played/selected lines are always scrolled to the middle of the view (inside the transcript box only — never scroll the page).
 - **Cursor**: a text cursor moves through the active line in reading order; its position is estimated by syllable (vowel groups) with short pauses at punctuation; words already reached turn gold. It is an estimate — subtitles only give line timings. **No word-by-word playback** (tried and dropped).
@@ -52,7 +55,7 @@ Branches: `main` is live. `mobile-ios` was used to build the iPhone layout and i
 | 6 | English for the selected line |
 | 7 | Selection back to the active line |
 | 8 | Pause-each-line on/off |
-| 9 | Replay the active line slowly (0.6×) |
+| 9 | Replay the active line slowly (0.75× — YouTube only plays at set speeds) |
 | Shift + 1…9 / Shift + 0 | Play each line that many times / loop |
 
 Laptop fallbacks: ↑ ↓ select, Enter play, R repeat, ← → previous/next, Space play/pause, `?` key guide. Plain top-row digits do nothing.
@@ -66,8 +69,11 @@ Layout, top to bottom: header (lesson picker, Words, ＋ Add, ⋯ More) → vide
 | Scroll the transcript | Highlights the line in the middle |
 | Tap a line | Play it |
 | Tap the playing line | Pause; tap again resumes (or replays if the line had finished) |
-| Double-tap a line | Repeat from the start |
+| Hold a line away from its words (450 ms) | Repeat it from the start |
+| Swipe a line left / right | Play the next / previous line |
 | Hold a word (450 ms) | Word card (bottom sheet) |
+
+There is no double-tap gesture (replaced by hold, at the owner's request). The active line's tag says what a tap will do: NOW · tap to pause, PAUSED · tap to resume, DONE · tap to replay.
 
 Sheets (word card, More, Words, Add, Settings) slide up and close with a swipe down or a tap on the dimmed area. Landscape puts the video and transcript side by side. There are deliberately **no buttons in the lower half of the screen**. On iPhone the very first YouTube play may need one tap on the video itself.
 
@@ -82,7 +88,7 @@ Sheets (word card, More, Words, Add, Settings) slide up and close with a swipe d
 
 ```bash
 pip install playwright && python -m playwright install chromium   # ffmpeg is needed for the local-video test
-python tests/run_all.py            # or run tests/test_desktop.py, test_phone.py, test_local_video.py
+python tests/run_all.py            # or run tests/test_desktop.py, test_phone.py, test_lag.py, test_local_video.py
 ```
 
 The tests serve the repo locally and drive Chromium. YouTube can't play in a headless browser, so `tests/helpers.py` swaps in a fake YouTube player that logs every `seek` and `pause` into `window.__log`. Phone tests use Playwright's iPhone 13 emulation (Chromium engine, not real Safari). Screenshots go to `tests/out/` (git-ignored).

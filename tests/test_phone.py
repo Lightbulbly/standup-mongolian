@@ -28,10 +28,28 @@ async def main():
             c.ok(len(pauses(s)) == 1, f"tap the playing line pauses ({s['log']})")
             s = await step(lambda: tap(2), 500)
             c.ok(not seeks(s), f"tap again resumes from the pause point, no restart ({s['log']})")
+            async def touch_hold(x, y, ms):
+                await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]}); await pg.wait_for_timeout(ms)
+                await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+            async def hold_line(i, ms=650):
+                await into_view(i); bx = await pg.locator(f'#ln{i}').bounding_box()
+                await touch_hold(bx['x'] + bx['width'] - 20, bx['y'] + 10, ms)   # the timestamp row: no words there
+            s = await step(lambda: hold_line(2), 700)
+            c.ok(seeks(s) == [6.5] and not pauses(s), f"holding the line (away from the words) repeats it from the start ({s['log']})")
             async def dbl():
                 await tap(2); await pg.wait_for_timeout(120); await tap(2, False)
             s = await step(dbl, 700)
-            c.ok(seeks(s) and seeks(s)[-1] == 6.5, f"double-tap repeats the line from the start ({s['log']})")
+            c.ok(not seeks(s), f"double-tap no longer restarts the line: it pauses and resumes ({s['log']})")
+            async def swipe(i, dx):
+                await into_view(i); bx = await pg.locator(f'#ln{i}').bounding_box(); x, y = bx['x'] + bx['width'] / 2, bx['y'] + 10
+                await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
+                for k in range(1, 6):
+                    await cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x + dx * k / 5, 'y': y + 2}]}); await pg.wait_for_timeout(16)
+                await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+            s = await step(lambda: swipe(2, -120), 500)
+            c.ok(seeks(s) == [9.5] and s['active'] == 'ln3', f"swipe a line left plays the next line ({s['log']}, {s['active']})")
+            s = await step(lambda: swipe(3, 120), 500)
+            c.ok(seeks(s) == [6.5] and s['active'] == 'ln2', f"swipe a line right plays the previous line ({s['log']}, {s['active']})")
             s = await step(lambda: tap(4), 3500)
             c.ok(seeks(s) == [12.5] and any(abs(x - 15.5) < 0.12 for x in pauses(s)), f"a line pauses at the next timestamp ({s['log']})")
             s = await step(lambda: tap(4), 500)
@@ -41,10 +59,10 @@ async def main():
             await pg.wait_for_timeout(500); s = await state(pg)
             c.ok(s['selected'] == 'ln7', f"scrolling highlights the middle line ({s['selected']})")
             bx = await pg.locator('#ln7 .w >> nth=0').bounding_box(); x, y = bx['x'] + bx['width'] / 2, bx['y'] + bx['height'] / 2
-            await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]}); await pg.wait_for_timeout(650)
-            await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); await pg.wait_for_timeout(400)
+            await clear_log(pg); await touch_hold(x, y, 650); await pg.wait_for_timeout(400)
             s = await state(pg)
             c.ok(s['gloss'] is not None, f"holding a word opens its card ({s['gloss']})")
+            c.ok(not seeks(s), f"...and doesn't restart the line ({s['log']})")
             await pg.screenshot(path=f'{OUT}/phone-word-card.png')
             c.ok(not errs, f"no page errors {errs}")
             await b.close()

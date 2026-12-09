@@ -4,7 +4,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 };
 const { lat, analyze } = window.MN;
 const WRE = /([A-Za-zА-ЯЁӨҮа-яёөү0-9]+(?:[-'][A-Za-zА-ЯЁӨҮа-яёөү0-9]+)*)/;
@@ -30,8 +30,18 @@ const set = Object.assign({ email: '', key: '', model: 'claude-haiku-5-5' }, LS.
 const ui = Object.assign({ lat: false, en: false, pause: true, rate: 1, rep: 1 }, LS.get('sm.ui', {}));
 if (!ui.v2) { ui.pause = true; ui.rep = 1; ui.v2 = 1; }
 let cur = Math.max(0, lessons.findIndex(l => l.id === LS.get('sm.cur', '')));
-const save = () => { LS.set('sm.lessons', lessons); LS.set('sm.cache', cache); LS.set('sm.deck', deck); LS.set('sm.set', set); LS.set('sm.ui', ui); LS.set('sm.cur', lessons[cur] && lessons[cur].id); };
+const writeAll = () => [['sm.lessons', lessons], ['sm.deck', deck], ['sm.set', set], ['sm.ui', ui], ['sm.cur', lessons[cur] && lessons[cur].id], ['sm.cache', cache]].map(([k, v]) => LS.set(k, v)).every(Boolean);
+let fullWarned = false;
+const save = () => {
+  if (writeAll()) return;
+  // storage is full: drop the older half of the cached translations (they can be fetched again) and try once more
+  const ks = Object.keys(cache); ks.slice(0, Math.ceil(ks.length / 2)).forEach(k => delete cache[k]);
+  if (!writeAll() && !fullWarned) { fullWarned = true; toast('Storage is full — your latest change may not be saved. Download a backup in Settings.', 6000); }
+};
 const L = () => lessons[cur];
+const SLOW = 0.75; // YouTube only plays at set speeds (0.25, 0.5, 0.75, 1 …)
+const REPS = [1, 2, 3, 5, 0]; // 0 = loop
+const nextRep = () => REPS[(REPS.indexOf(ui.rep) + 1) % REPS.length] ?? 1;
 
 /* ---------- parsing subtitles ---------- */
 function parse(text) {
@@ -161,12 +171,47 @@ function showVideo() {
   wantId = v.yt;
   if (apiReady) makePlayer(v.yt); else { player = null; ready = false; $('#yt').hidden = true; $('#ph').hidden = false; $('#ph').textContent = 'Loading the video…'; }
 }
-const now = () => { try { return ready ? player.getCurrentTime() : 0; } catch (e) { return 0; } };
+/* The clock. YouTube reports its time late: it refreshes only every few hundred ms, and right after a seek
+   it can still return the old time. So (1) between refreshes we count forward from the last reported time,
+   and (2) after a seek, line-end checks wait until the reported time has caught up with the seek. */
 const playing = () => { try { return ready && player.getPlayerState() === 1; } catch (e) { return false; } };
-function seek(t, play) { if (!ready) return; player.seekTo(Math.max(0, t), true); if (play) player.playVideo(); }
+const rateNow = () => (seg && seg.rate) || ui.rate;
+let clk = { raw: NaN, at: 0 }, guard = null;
+function rawTime() { try { return ready ? player.getCurrentTime() : 0; } catch (e) { return 0; } }
+function now() {
+  const r = rawTime();
+  if (player !== ytP) return r; // a local <video> reports its time exactly
+  const p = performance.now();
+  if (r !== clk.raw) { clk.raw = r; clk.at = p; }
+  return playing() ? r + Math.min(0.4, (p - clk.at) / 1000 * rateNow()) : r;
+}
+function seek(t, play) {
+  if (!ready) return; t = Math.max(0, t);
+  const from = rawTime();
+  player.seekTo(t, true); if (play) player.playVideo();
+  guard = { t, from, until: performance.now() + 1000 }; dbg('seek ' + t.toFixed(2));
+}
+function pauseP(why) { player.pauseVideo(); dbg('pause ' + why + ' @' + rawTime().toFixed(2)); }
+// still waiting for the reported time to reach the last seek?
+function seeking() {
+  if (!guard) return false;
+  const r = rawTime();
+  const moved = r !== guard.from || Math.abs(guard.from - guard.t) < 0.05;
+  if (performance.now() > guard.until || (moved && r >= guard.t - 0.3 && r <= guard.t + 0.6)) { guard = null; clk.raw = NaN; return false; }
+  return true;
+}
+/* debug readout: triple-tap the line counter (or add ?debug to the address) */
+const dbgLog = [];
+let dbgOn = /[?&]debug\b/.test(location.search);
+function dbg(m) { dbgLog.push((performance.now() / 1000).toFixed(2) + ' ' + m); if (dbgLog.length > 8) dbgLog.shift(); }
+function dbgDraw() {
+  const el = $('#dbg'); el.hidden = !dbgOn; if (!dbgOn) return;
+  el.textContent = `reported ${rawTime().toFixed(2)}  smoothed ${now().toFixed(2)}  rate ${rateNow()}  ${playing() ? 'playing' : 'paused'}  line ${active + 1}${guard ? '  (waiting for seek)' : ''}\n` + dbgLog.join('\n');
+}
 
 /* ---------- sync ---------- */
 let active = -1, pausedFor = -1, lastUserScroll = 0, stopAt = null;
+const EARLY = 0.08; // stop this much before the next line starts, so its first sound doesn't slip out
 function lineAt(t) {
   const ls = L().lines; let lo = 0, hi = ls.length - 1, ans = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if ((ls[m].t ?? 0) <= t + 0.02) { ans = m; lo = m + 1; } else hi = m - 1; }
@@ -192,16 +237,18 @@ function playSeg(s0, e0, i, kind, rate) {
 }
 setInterval(() => {
   if (!ready || !(L().yt || L().local)) return;
+  if (dbgOn) dbgDraw();
+  if (seeking()) return;
   const t = now(), pl = playing();
   playhead(t);
   if (seg) {
-    if (pl && t >= seg.e - 0.05) {
+    if (pl && t >= seg.e - EARLY) {
       if (seg.left > 0) { seg.left--; seek(seg.s, true); }
       else {
         const k = seg; seg = null;
         if (k.rate) try { player.setPlaybackRate(ui.rate); } catch (e) {}
         repFor = k.i; repLeft = 0;
-        if (ui.pause) { player.pauseVideo(); pausedFor = k.i; }
+        if (ui.pause) { pausedFor = k.i; pauseP('end of line ' + (k.i + 1)); }
       }
     }
     return;
@@ -209,11 +256,11 @@ setInterval(() => {
   if (!pl) return;
   const i = lineAt(t);
   // end of the active line: reached its last moment, or already crossed into the next line between checks
-  if (active >= 0 && pausedFor !== -2 && pausedFor !== active && (t >= endOf(active) - 0.06 || i > active)) {
+  if (active >= 0 && pausedFor !== -2 && pausedFor !== active && (t >= endOf(active) - EARLY || i > active)) {
     if (repFor !== active) { repFor = active; repLeft = reps() - 1; }
     if (repLeft > 0) { repLeft--; seek(L().lines[active].t ?? 0, true); return; }
     if (ui.pause) {
-      player.pauseVideo(); pausedFor = active;
+      pausedFor = active; pauseP('end of line ' + (active + 1));
       if (i > active) seek(Math.max(L().lines[active].t ?? 0, endOf(active) - 0.03));
       return;
     }
@@ -326,7 +373,7 @@ function hud() {
   const n = L().lines.length;
   $('#hLine').textContent = active >= 0 ? `Line ${active + 1} / ${n}` : `${n} lines`;
   $('#hPause').setAttribute('aria-pressed', ui.pause); $('#hPause').textContent = ui.pause ? 'Pause each line ✓' : 'Pause each line ✗';
-  $('#hRep').textContent = ui.rep ? ui.rep + '× each' : 'Loop ∞'; $('#hRep').classList.toggle('on', ui.rep !== 1);
+  $('#hRep').textContent = ui.rep ? 'Each line ' + ui.rep + '×' : 'Loop line ∞'; $('#hRep').classList.toggle('on', ui.rep !== 1);
   $('#hRate').textContent = ui.rate + '× speed'; $('#hRate').classList.toggle('on', ui.rate !== 1);
   document.querySelectorAll('#more [data-m]').forEach(b => {
     const m = b.dataset.m;
@@ -338,8 +385,8 @@ function hud() {
   });
 }
 function playState(on) {
-  document.querySelectorAll('.ln.playing,.ln.paused').forEach(x => x.classList.remove('playing', 'paused'));
-  const el = $('#ln' + active); if (el) el.classList.add(on ? 'playing' : 'paused');
+  document.querySelectorAll('.ln.playing,.ln.paused').forEach(x => x.classList.remove('playing', 'paused', 'done'));
+  const el = $('#ln' + active); if (el) { el.classList.add(on ? 'playing' : 'paused'); el.classList.toggle('done', !on && pausedFor === active); }
 }
 function setActive(i, follow) {
   document.querySelectorAll('.ln.on').forEach(x => x.classList.remove('on'));
@@ -358,9 +405,9 @@ function setActive(i, follow) {
 
 /* ---------- rendering ---------- */
 function tokens(mn, i) {
-  const sw = new Set(deck.map(d => d.w));
+  const sw = new Set(deck.map(d => d.w.toLowerCase()));
   let k = 0;
-  return mn.split(WRE).map((p, j) => j % 2 ? `<button class="w${sw.has(p) ? ' saved' : ''}" data-l="${i}" data-k="${k++}" data-w="${esc(p)}">${esc(p)}</button>` : esc(p)).join('');
+  return mn.split(WRE).map((p, j) => j % 2 ? `<button class="w${sw.has(p.toLowerCase()) ? ' saved' : ''}" data-l="${i}" data-k="${k++}" data-w="${esc(p)}">${esc(p)}</button>` : esc(p)).join('');
 }
 function enHTML(l, force) {
   const c = cache['l:' + l.mn];
@@ -379,7 +426,7 @@ function render() {
   $('#cRate').value = String(ui.rate);
   $('#tr').innerHTML = (v.sample ? '<p class="note" style="padding:8px">Sample: a short bit written for this app. Tap any word or press English.</p>' : '') + v.lines.map(lineHTML).join('');
   if (active >= 0) setActive(active, false);
-  renderLib();
+  renderLib(); hud();
 }
 function renderPick() { $('#pick').innerHTML = lessons.map((x, i) => `<option value="${i}"${i === cur ? ' selected' : ''}>${esc(x.title)}</option>`).join(''); }
 function redrawLine(i) { const el = $('#ln' + i); if (el) el.outerHTML = lineHTML(L().lines[i], i); if (i === active) setActive(i, false); }
@@ -451,7 +498,7 @@ async function gloss(btn) {
   function draw() {
     if (gw !== k) return;
     const c = cache[k], mm = cache['wr:' + w.toLowerCase()], err = cache['err:' + k];
-    const saved = deck.some(d => d.w === w);
+    const saved = deck.some(d => d.w.toLowerCase() === w.toLowerCase());
     let h = `<button class="x" aria-label="Close">×</button><h3>${esc(w)}</h3><p class="sub"><i>${esc(lat(w))}</i></p>`;
     if (c && c.src === 'claude') {
       h += `<p class="sub">${esc(c.pos)}${c.lemma && c.lemma.toLowerCase() !== w.toLowerCase() ? ' · from <b>' + esc(c.lemma) + '</b>' : ''}</p><p class="mean">${esc(c.gloss)}</p>`;
@@ -477,7 +524,7 @@ async function gloss(btn) {
       const cc = cache[k] && cache[k].src === 'claude' ? cache[k] : null;
       deck.push({ w, lemma: cc ? cc.lemma : a.lemma, gloss: cc ? cc.gloss : (a.gloss || mm || ''), ctx: line, due: Date.now(), ivl: 0 });
       save(); e.target.disabled = true; e.target.textContent = 'Saved to My words';
-      document.querySelectorAll(`.w[data-w="${CSS.escape(w)}"]`).forEach(x => x.classList.add('saved')); renderWords();
+      document.querySelectorAll('#tr .w, #cur .w').forEach(x => { if (x.dataset.w.toLowerCase() === w.toLowerCase()) x.classList.add('saved'); }); renderWords();
     };
   }
 }
@@ -502,6 +549,8 @@ $('#flash').addEventListener('click', e => {
   if (g === '1') { d.ivl = d.ivl ? Math.round(d.ivl * 2.5 * 10) / 10 : 1; d.due = Date.now() + d.ivl * 864e5; } else { d.ivl = 0; d.due = Date.now() + 60e3; }
   showBack = false; save(); renderWords();
 });
+// a card marked "Again" is due a minute later: keep the deck screen current
+setInterval(() => { if (!showBack && !$('#tab-words').hidden) renderWords(); else $('#dueBadge').textContent = (n => n ? `(${n})` : '')(deck.filter(d => d.due <= Date.now()).length); }, 15000);
 $('#wlist').addEventListener('click', e => { const i = e.target.dataset.wdel; if (i == null) return; deck.splice(+i, 1); save(); renderWords(); render(); });
 
 /* ---------- tabs & controls ---------- */
@@ -517,12 +566,11 @@ function tab(n) {
 document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) tab(b.dataset.tab); });
 function openLesson(i) { cur = i; active = -1; cursor = -1; cursorMoved = false; pausedFor = -1; seg = null; save(); render(); showVideo(); $('#gloss').hidden = true; tab('watch'); window.scrollTo(0, 0); }
 $('#pick').onchange = e => openLesson(+e.target.value);
-/* phone: scroll highlights the middle line; tap plays, tap again pauses, double-tap repeats; hold a word for its meaning */
-let tapLine = -1, tapT = 0, holdT = null, held = false, holdX = 0, holdY = 0;
+/* phone: scroll highlights the middle line; tap plays, tap again pauses; hold the line (away from the words) repeats it
+   from the start; hold a word for its meaning; swipe a line left for the next line, right for the previous one */
+let holdT = null, held = false, holdX = 0, holdY = 0, swRow = null;
+const HOLD_MS = 450;
 function phoneTap(i) {
-  const t = Date.now();
-  if (i === tapLine && t - tapT < 330) { tapT = 0; playLine(i); toast('Repeat'); return; }
-  tapLine = i; tapT = t;
   if (i === active && ready) {
     if (playing()) { player.pauseVideo(); return; }
     if (pausedFor === active || now() >= endOf(active) - 0.15) { playLine(i); return; }
@@ -530,13 +578,28 @@ function phoneTap(i) {
   }
   playLine(i);
 }
+const unhold = () => { clearTimeout(holdT); holdT = null; document.querySelectorAll('.w.hold,.ln.lhold').forEach(x => x.classList.remove('hold', 'lhold')); };
 $('#tr').addEventListener('touchstart', e => {
-  const w = e.target.closest('.w'); held = false; if (!w || !phone.matches) return;
-  holdX = e.touches[0].clientX; holdY = e.touches[0].clientY; w.classList.add('hold');
-  holdT = setTimeout(() => { held = true; w.classList.remove('hold'); gloss(w); }, 450);
+  held = false; swRow = null; if (!phone.matches || e.touches.length > 1) return;
+  const w = e.target.closest('.w'), row = e.target.closest('.ln'); if (!w && !row) return;
+  holdX = e.touches[0].clientX; holdY = e.touches[0].clientY; swRow = row;
+  if (w) { w.classList.add('hold'); holdT = setTimeout(() => { held = true; unhold(); gloss(w); }, HOLD_MS); return; }
+  // holding the line itself (not a word): repeat it from the start
+  row.classList.add('lhold');
+  holdT = setTimeout(() => { held = true; unhold(); playLine(+row.id.slice(2)); toast('Repeat'); }, HOLD_MS);
 }, { passive: true });
-$('#tr').addEventListener('touchmove', e => { if (holdT && (Math.abs(e.touches[0].clientX - holdX) > 8 || Math.abs(e.touches[0].clientY - holdY) > 8)) { clearTimeout(holdT); holdT = null; document.querySelectorAll('.w.hold').forEach(x => x.classList.remove('hold')); } }, { passive: true });
-$('#tr').addEventListener('touchend', () => { clearTimeout(holdT); holdT = null; document.querySelectorAll('.w.hold').forEach(x => x.classList.remove('hold')); }, { passive: true });
+$('#tr').addEventListener('touchmove', e => { if (holdT && (Math.abs(e.touches[0].clientX - holdX) > 8 || Math.abs(e.touches[0].clientY - holdY) > 8)) unhold(); }, { passive: true });
+$('#tr').addEventListener('touchend', e => {
+  unhold();
+  const row = swRow; swRow = null; if (!row || !phone.matches) return;
+  const p = e.changedTouches[0], dx = p.clientX - holdX, dy = p.clientY - holdY;
+  if (Math.abs(dx) < 50 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+  held = true; // a swipe is not a tap
+  const i = +row.id.slice(2) + (dx < 0 ? 1 : -1);
+  if (i >= 0 && i < L().lines.length) toast(dx < 0 ? 'Next line' : 'Previous line');
+  playLine(i);
+}, { passive: true });
+$('#tr').addEventListener('touchcancel', unhold, { passive: true });
 $('#tr').addEventListener('contextmenu', e => { if (phone.matches) e.preventDefault(); });
 let pickRAF = 0;
 $('#tr').addEventListener('scroll', () => {
@@ -592,7 +655,7 @@ $('#bMore').onclick = $('#hMore').onclick = () => { hud(); $('#more').hidden = f
 (() => {
   // Repeat: tap = repeat line, double-tap = previous line, hold = slow replay
   const b = $('#bRep'); let t0 = 0, hold = null, held = false, lastTap = 0, lastLine = -1;
-  b.addEventListener('pointerdown', () => { held = false; t0 = Date.now(); b.classList.add('held'); hold = setTimeout(() => { held = true; playLine(active >= 0 ? active : 0, 0.6, true); toast('Slow replay'); }, 550); });
+  b.addEventListener('pointerdown', () => { held = false; t0 = Date.now(); b.classList.add('held'); hold = setTimeout(() => { held = true; playLine(active >= 0 ? active : 0, SLOW, true); toast('Slow replay'); }, 550); });
   const end = () => { clearTimeout(hold); b.classList.remove('held'); };
   b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); b.addEventListener('pointerleave', end);
   b.addEventListener('contextmenu', e => e.preventDefault());
@@ -604,14 +667,16 @@ $('#bMore').onclick = $('#hMore').onclick = () => { hud(); $('#more').hidden = f
   });
 })();
 $('#hPause').onclick = togglePause;
-$('#hRep').onclick = () => setRep({ 1: 2, 2: 3, 3: 0, 0: 1 }[ui.rep] ?? 1);
+{ let taps = [];
+  $('#hLine').addEventListener('click', () => { const t = Date.now(); taps = taps.filter(x => t - x < 700).concat(t); if (taps.length >= 3) { taps = []; dbgOn = !dbgOn; dbgDraw(); toast('Debug readout ' + (dbgOn ? 'on' : 'off')); } }); }
+$('#hRep').onclick = () => setRep(nextRep());
 $('#hRate').onclick = () => setRate(RATES[(RATES.indexOf(ui.rate) + 1) % RATES.length] || 1);
 $('#more').addEventListener('click', e => {
   const m = e.target.dataset && e.target.dataset.m; if (!m) return;
   if (m === 'pause') togglePause();
-  if (m === 'rep') setRep({ 1: 2, 2: 3, 3: 0, 0: 1 }[ui.rep] ?? 1);
+  if (m === 'rep') setRep(nextRep());
   if (m === 'rate') setRate(RATES[(RATES.indexOf(ui.rate) + 1) % RATES.length] || 1);
-  if (m === 'slow') { $('#more').hidden = true; $('#scrim').hidden = true; playLine(active >= 0 ? active : 0, 0.6, true); }
+  if (m === 'slow') { $('#more').hidden = true; $('#scrim').hidden = true; playLine(active >= 0 ? active : 0, SLOW, true); }
   if (m === 'lat') $('#cLat').click();
   if (m === 'en') $('#cEn').click();
   if (m === 'words' || m === 'add' || m === 'settings') { tab(m); return; }
@@ -619,17 +684,21 @@ $('#more').addEventListener('click', e => {
   if (m === 'all') { $('#more').hidden = true; $('#scrim').hidden = true; translateAll(); toast('Translating all lines…'); }
   hud();
 });
-try {
-  const ios = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (ios && !navigator.standalone && !LS.get('sm.instx', false) && phone.matches) $('#install').hidden = false;
-} catch (e) {}
+// offer "Add to Home Screen" once there's a real lesson to keep, not on the very first screen
+function maybeInstall() {
+  try {
+    const ios = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (ios && !navigator.standalone && !LS.get('sm.instx', false) && phone.matches && lessons.some(l => !l.sample)) $('#install').hidden = false;
+  } catch (e) {}
+}
+maybeInstall();
 if (phone.matches && !LS.get('sm.tip1', false)) setTimeout(() => { toast('Tap a line to play · hold a word for its meaning', 4500); LS.set('sm.tip1', true); }, 1200);
 $('#instX').onclick = () => { $('#install').hidden = true; LS.set('sm.instx', true); };
 $('#cRep').onclick = () => playLine(active >= 0 ? active : 0);
 $('#cPrev').onclick = () => playLine(Math.max(0, active - 1));
 $('#cNext').onclick = () => playLine(Math.min(L().lines.length - 1, active + 1));
 $('#cPause').onclick = togglePause;
-$('#cRepN').onclick = () => setRep({ 1: 2, 2: 3, 3: 0, 0: 1 }[ui.rep] ?? 1);
+$('#cRepN').onclick = () => setRep(nextRep());
 $('#cKeys').onclick = () => { const k = $('#keys'); k.hidden = !k.hidden; $('#cKeys').setAttribute('aria-pressed', !k.hidden); };
 $('#cRate').onchange = e => setRate(+e.target.value);
 $('#cLat').onclick = () => { ui.lat = !ui.lat; save(); render(); };
@@ -649,7 +718,7 @@ const KEYS = {
   Numpad3: () => playLine(active + 1), Numpad4: () => playLine(active - 1),
   Numpad6: peekCursor, Numpad7: cursorHome,
   Numpad8: togglePause,
-  Numpad9: () => { playLine(active >= 0 ? active : 0, 0.6, true); toast('Slow replay'); }
+  Numpad9: () => { playLine(active >= 0 ? active : 0, SLOW, true); toast('Slow replay'); }
 };
 addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('input,textarea,select') || $('#tab-watch').hidden || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -695,7 +764,7 @@ $('#addForm').addEventListener('submit', async e => {
   if (!added.length) return msg(bad ? 'No Mongolian (Cyrillic) text found — check that you downloaded the Mongolian subtitles.' : 'Nothing to import.');
   if (items.length === 1 && !lessons[added[0]].yt && url) return msg('That link doesn’t look like a YouTube video link.');
   $('#aText').value = ''; $('#aFile').value = ''; $('#aVid').value = ''; $('#aUrl').value = ''; $('#aTitle').value = ''; msg(bad ? `${bad} file(s) skipped: no Mongolian text.` : '');
-  save(); openLesson(added[0]);
+  save(); openLesson(added[0]); maybeInstall();
 });
 $('#libList').addEventListener('click', e => {
   const o = e.target.dataset.open, d = e.target.dataset.del;
@@ -719,15 +788,21 @@ $('#setForm').addEventListener('submit', e => {
 });
 $('#sClear').onclick = () => { set.key = ''; save(); $('#sKey').value = ''; $('#sMsg').textContent = 'Key removed from this browser.'; };
 $('#bCopy').onclick = () => {
-  const t = JSON.stringify({ lessons, deck, cache });
+  const t = JSON.stringify({ lessons, deck, cache, ui, set: backupSet() });
   navigator.clipboard.writeText(t).then(() => { $('#bMsg').textContent = 'Copied — paste it somewhere safe.'; }).catch(() => { $('#bText').value = t; $('#bMsg').textContent = 'Copy blocked — the backup is in the box; select and copy it.'; });
 };
+// settings travel with a backup, except the Claude key (a backup file shouldn't carry a secret)
+const backupSet = () => ({ email: set.email, model: set.model });
+function restoreSettings(d) {
+  if (d.ui && typeof d.ui === 'object') Object.assign(ui, d.ui);
+  if (d.set && typeof d.set === 'object') { if (typeof d.set.email === 'string') set.email = d.set.email; if (typeof d.set.model === 'string') set.model = d.set.model; }
+}
 function restore(txt, out) {
-  try { const d = JSON.parse(txt); if (!Array.isArray(d.lessons)) throw 0; lessons = d.lessons.length ? d.lessons : lessons; deck = d.deck || []; Object.assign(cache, d.cache || {}); cur = 0; save(); render(); showVideo(); renderWords(); out.textContent = `Restored ${d.lessons.length} lessons and ${deck.length} words.`; }
+  try { const d = JSON.parse(txt); if (!Array.isArray(d.lessons)) throw 0; lessons = d.lessons.length ? d.lessons : lessons; deck = d.deck || []; Object.assign(cache, d.cache || {}); restoreSettings(d); cur = 0; save(); render(); showVideo(); renderWords(); out.textContent = `Restored ${d.lessons.length} lessons and ${deck.length} words.`; }
   catch (e) { out.textContent = 'That doesn’t look like a backup from this app.'; }
 }
 $('#bFile').onclick = () => {
-  const blob = new Blob([JSON.stringify({ app: 'standup-mongolian', saved: new Date().toISOString(), lessons, deck, cache })], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ app: 'standup-mongolian', saved: new Date().toISOString(), lessons, deck, cache, ui, set: backupSet() })], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   const d = new Date(); a.download = `standup-mongolian-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -735,7 +810,7 @@ $('#bFile').onclick = () => {
 };
 $('#bIn').onchange = async e => { const f = e.target.files[0]; if (f) restore(await f.text(), $('#bMsg')); e.target.value = ''; };
 $('#bLoad').onclick = () => {
-  try { const d = JSON.parse($('#bText').value); if (!Array.isArray(d.lessons)) throw 0; lessons = d.lessons; deck = d.deck || []; Object.assign(cache, d.cache || {}); cur = 0; save(); render(); showVideo(); renderWords(); $('#bMsg').textContent = 'Restored.'; }
+  try { const d = JSON.parse($('#bText').value); if (!Array.isArray(d.lessons)) throw 0; lessons = d.lessons; deck = d.deck || []; Object.assign(cache, d.cache || {}); restoreSettings(d); cur = 0; save(); render(); showVideo(); renderWords(); $('#bMsg').textContent = 'Restored.'; }
   catch (e) { $('#bMsg').textContent = 'That doesn’t look like a backup from this app.'; }
 };
 
