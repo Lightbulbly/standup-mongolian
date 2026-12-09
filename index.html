@@ -71,7 +71,8 @@ nav button[aria-selected=true]{background:var(--gold);color:#1a1400;border-color
 .ln{transition:opacity .2s,background .2s}
 #tr.has-on .ln:not(.on):not(.cue){opacity:.55}
 .ln.on{background:linear-gradient(90deg,rgba(246,180,14,.34),rgba(246,180,14,.16));box-shadow:inset 6px 0 0 var(--gold),0 0 0 2px var(--gold);border-top-color:transparent;opacity:1}
-.ln.on .mn{color:#fff;font-weight:600}
+.ln.on .mn{color:#fff;font-weight:600;font-size:22px}
+.ln.cue .mn{font-size:21px}
 .ln.on .body::before,.ln.cue .body::before{display:inline-block;font:700 11px/1 Rubik,sans-serif;letter-spacing:.04em;padding:4px 7px;border-radius:10px;margin:0 6px 4px 0;vertical-align:1px}
 .ln.on .body::before{content:"NOW";background:var(--gold);color:#1a1400}
 .ln.cue{background:rgba(127,212,255,.12);box-shadow:0 0 0 3px #7fd4ff;border-top-color:transparent;opacity:1}
