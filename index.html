@@ -333,7 +333,7 @@ ol.steps li{margin-bottom:6px}
   .hud{display:flex;gap:6px;padding:8px 0 6px;overflow-x:auto;scrollbar-width:none}
   .hc{flex:none;min-height:32px;padding:0 11px;border-radius:16px;border:1px solid var(--line);background:var(--bg2);font-size:13px;display:inline-flex;align-items:center;white-space:nowrap;color:var(--ink)}
   .hc[aria-pressed=true],.hc.on{border-color:var(--gold);color:var(--gold)}
-  #hLine{color:var(--mute)}
+  #hLine{display:none} /* the line count is on the active line's own tag */
   .watch{align-items:stretch}
   .tr{flex:1;min-height:0;max-height:none;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:4px 10px 30vh;padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
   .ln{grid-template-columns:minmax(0,1fr) auto;padding:10px;border-radius:10px;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -346,9 +346,9 @@ ol.steps li{margin-bottom:6px}
   #hMore{min-height:40px;min-width:44px;padding:0 10px;border-radius:20px;border:1px solid var(--line);background:rgba(10,20,70,.8);font-size:20px;line-height:1;display:inline-flex;align-items:center;justify-content:center}
   .tr{padding-top:26vh!important;padding-bottom:45vh!important;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
   .ln .trb.mb{display:none!important}
-  .ln.on.paused .body::before{content:"PAUSED · tap to resume · hold to repeat"}
-  .ln.on.paused.done .body::before{content:"DONE · tap to replay"}
-  .ln.on.playing .body::before{content:"NOW · tap to pause · hold to repeat"}
+  .ln.on.paused .body::before{content:attr(data-n) " · PAUSED · tap to resume · hold to repeat"}
+  .ln.on.paused.done .body::before{content:attr(data-n) " · DONE · tap to replay"}
+  .ln.on.playing .body::before{content:attr(data-n) " · NOW · tap to pause · hold to repeat"}
   .ln.lhold{background:rgba(127,212,255,.14)}
   .w.hold{background:rgba(246,180,14,.35)}
   .ln{transition:background .45s ease,box-shadow .45s ease,opacity .3s ease}
@@ -402,7 +402,7 @@ ol.steps li{margin-bottom:6px}
   .bar button{min-height:46px}.bar .big{width:52px;height:52px;min-height:52px}
 }
 </style>
-<script src="mongolian.js?v=28"></script>
-<script src="app.js?v=28"></script>
+<script src="mongolian.js?v=29"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>
