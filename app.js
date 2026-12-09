@@ -393,7 +393,8 @@ function setActive(i, follow) {
   document.querySelectorAll('#tr .w.sd').forEach(x => x.classList.remove('sd'));
   active = i; setTimeout(hud);
   const el = $('#ln' + i);
-  if (el) { el.classList.add('on'); if (follow === 'force' || follow && Date.now() - lastUserScroll > 3000) showLine(el); }
+  document.querySelectorAll('#tr .body[data-n]').forEach(x => delete x.dataset.n);
+  if (el) { el.classList.add('on'); const bd = el.querySelector('.body'); if (bd) bd.dataset.n = `${i + 1} / ${L().lines.length}`; if (follow === 'force' || follow && Date.now() - lastUserScroll > 3000) showLine(el); }
   const l = L().lines[i];
   $('#tr').classList.toggle('has-on', i >= 0);
   $('#cur').innerHTML = l ? `<span class="lab">NOW · line ${i + 1} of ${L().lines.length}</span><p class="mn">${tokens(l.mn, i)}</p>${ui.lat ? `<p class="lat">${esc(lat(l.mn))}</p>` : ''}${enHTML(l, true)}` : '<p class="note">The line being spoken shows here.</p>';
@@ -774,7 +775,7 @@ $('#bMore').onclick = $('#hMore').onclick = () => { hud(); $('#more').hidden = f
 })();
 $('#hPause').onclick = togglePause;
 { let taps = [];
-  $('#hLine').addEventListener('click', () => { const t = Date.now(); taps = taps.filter(x => t - x < 700).concat(t); if (taps.length >= 3) { taps = []; dbgOn = !dbgOn; dbgDraw(); toast('Debug readout ' + (dbgOn ? 'on' : 'off')); } }); }
+  $('#hRate').addEventListener('click', () => { const t = Date.now(); taps = taps.filter(x => t - x < 700).concat(t); if (taps.length >= 3) { taps = []; dbgOn = !dbgOn; dbgDraw(); toast('Debug readout ' + (dbgOn ? 'on' : 'off')); } }); }
 $('#hRep').onclick = () => setRep(nextRep());
 $('#hRate').onclick = () => setRate(RATES[(RATES.indexOf(ui.rate) + 1) % RATES.length] || 1);
 $('#more').addEventListener('click', e => {

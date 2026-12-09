@@ -18,7 +18,7 @@ Plain static site. No framework, no build step, no package.json.
 | `manifest.json`, `icons/` | Home Screen web app (PWA) manifest and icons. |
 | `tests/` | Playwright browser tests (see below). |
 
-**Every change to `app.js` or `mongolian.js` must bump the `?v=N` query on their `<script>` tags in `index.html`** (currently `v=28`) — GitHub Pages caches scripts and phones otherwise keep the old version.
+**Every change to `app.js` or `mongolian.js` must bump the `?v=N` query on their `<script>` tags in `index.html`** (currently `v=29`) — GitHub Pages caches scripts and phones otherwise keep the old version.
 
 Branches: `main` is live. `mobile-ios` was used to build the iPhone layout and is currently identical to `main`.
 
@@ -36,7 +36,7 @@ Branches: `main` is live. `mobile-ios` was used to build the iPhone layout and i
 - **Sync loop** every 50 ms. If playback crossed into the next line between checks, pause and step back to the boundary. "Pause each line" is **on by default**.
 - **Repeat count** 1–9 or ∞ (`ui.rep`, 0 = loop). The phone chip cycles 1, 2, 3, 5, ∞.
 - **Clock** (`now()`, `seek()`, `seeking()`): real YouTube reports its time late — it refreshes only every few hundred ms and can return the pre-seek time right after a seek. So the app counts forward from the last reported time between refreshes, stops each line 80 ms early (`EARLY`), and after any seek skips line-end checks until the reported time has caught up (1 s fallback). Without this, repeats get used up in a few ticks. `tests/test_lag.py` runs the fake player with that lag (`window.__lag = true`).
-- **Debug readout**: triple-tap the line counter chip on a phone, or open the site with `?debug`. Shows reported vs smoothed time and the last seeks/pauses.
+- **Debug readout**: triple-tap the speed chip on a phone (three taps cycle the speed back to where it was), or open the site with `?debug`. Shows reported vs smoothed time and the last seeks/pauses.
 - **Players**: YouTube IFrame API (`ytP`) or a local `<video>` (`LOCAL` adapter) behind one interface used through the `player` variable: `getCurrentTime`, `seekTo`, `playVideo`, `pauseVideo`, `getPlayerState`, `setPlaybackRate`.
 - **Highlighting**: active line = gold fill, bar and a NOW tag; selected line = blue border and a SELECTED tag; other lines fade. Played/selected lines are always scrolled to the middle of the view (inside the transcript box only — never scroll the page).
 - **Cursor**: a text cursor moves through the active line in reading order; its position is estimated by syllable (vowel groups) with short pauses at punctuation; words already reached turn gold. It is an estimate — subtitles only give line timings. **No word-by-word playback** (tried and dropped).
@@ -62,7 +62,7 @@ Laptop fallbacks: ↑ ↓ select, Enter play, R repeat, ← → previous/next, S
 
 ### iPhone (≤860 px) — Home Screen web app, gestures only
 
-Layout, top to bottom: header (lesson picker, Words, ＋ Add, ⋯ More) → video (tap to play/pause) → status chips (line n/N, pause each line, repeat, speed) → transcript.
+Layout, top to bottom: header (lesson picker, Words, ＋ Add, ⋯ More) → video (tap to play/pause) → status chips (pause each line, repeat, speed) → transcript.
 
 | Gesture | Action |
 |---|---|
@@ -80,7 +80,7 @@ After a swipe or drag picks a new line (`playSlide`): playback pauses and the ta
 
 The app owns vertical scrolling in the phone transcript (`touch-action:none` plus its own drag and glide), so it can tell a short flick from a long one. Set `scrollTop` with `scrollTo({behavior:'instant'})` there: the transcript has `scroll-behavior:smooth`.
 
-There is no double-tap gesture (replaced by hold, at the owner's request). The active line's tag says what a tap will do: NOW · tap to pause, PAUSED · tap to resume, DONE · tap to replay.
+There is no double-tap gesture (replaced by hold, at the owner's request). The active line's tag shows its place and what a tap will do, e.g. "3 / 9 · NOW · tap to pause · hold to repeat", "3 / 9 · PAUSED · tap to resume", "3 / 9 · DONE · tap to replay" (`data-n` on its `.body`). There is no separate line-count chip on phones.
 
 Sheets (word card, More, Words, Add, Settings) slide up and close with a swipe down or a tap on the dimmed area. Landscape puts the video and transcript side by side. There are deliberately **no buttons in the lower half of the screen**. On iPhone the very first YouTube play may need one tap on the video itself.
 

@@ -24,6 +24,9 @@ async def main():
 
             s = await step(lambda: tap(2), 1200)
             c.ok(seeks(s) == [6.5] and s['active'] == 'ln2', f"tap a line plays it ({s['log']})")
+            tag = await pg.evaluate("getComputedStyle(document.querySelector('#ln2 .body'),'::before').content")
+            c.ok('3 / 9' in tag and 'NOW' in tag, f"the active line's tag shows which line out of how many ({tag})")
+            c.ok(not await pg.locator('#hLine').is_visible(), "no separate line-count chip on the phone")
             s = await step(lambda: tap(2), 300)
             c.ok(len(pauses(s)) == 1, f"tap the playing line pauses ({s['log']})")
             s = await step(lambda: tap(2), 500)
