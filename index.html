@@ -351,10 +351,15 @@ ol.steps li{margin-bottom:6px}
   .ln.on.playing .body::before{content:"NOW · tap to pause · hold to repeat"}
   .ln.lhold{background:rgba(127,212,255,.14)}
   .w.hold{background:rgba(246,180,14,.35)}
-  #tr{position:relative}
-  .spot{position:absolute;z-index:3;pointer-events:none;border-radius:10px;background:linear-gradient(90deg,rgba(246,180,14,.34),rgba(246,180,14,.16));box-shadow:inset 6px 0 0 var(--gold),0 0 0 2px var(--gold);transition:top .28s cubic-bezier(.2,.8,.2,1),height .28s cubic-bezier(.2,.8,.2,1),opacity .2s}
-  .spot.gone{opacity:0}
-  .ln.on.arriving{background:transparent;box-shadow:none}
+  .ln{transition:background .45s ease,box-shadow .45s ease,opacity .3s ease}
+  .ln.pass,.ln.on.arriving{--c:color-mix(in srgb,#f6b40e calc(var(--p,0)*100%),#7fd4ff);opacity:1!important;background:color-mix(in srgb,var(--c) 24%,transparent);box-shadow:inset 6px 0 0 var(--c),0 0 0 2px var(--c)}
+  .ln.pass{transition:background .2s,box-shadow .2s,opacity .12s}
+  .ln.on.arriving{transition:none}
+  .ln.pass .body::before{display:inline-block;font:700 11px/1 Rubik,sans-serif;padding:4px 7px;border-radius:10px;margin:0 6px 4px 0;background:var(--c);color:#06203a}
+  .ln.pass.down .body::before{content:"↓ moving down"}
+  .ln.pass.up .body::before{content:"↑ moving up"}
+  .ln.on.leaving{background:transparent;box-shadow:none;opacity:.55}
+  .ln.on.leaving .body::before{display:none}
   .xbar{display:flex;flex:none;justify-content:space-around;align-items:center;gap:4px;padding:6px 8px;padding-bottom:max(8px,env(safe-area-inset-bottom));background:#08103a;border-top:1px solid var(--line)}
   .bar button{flex:1;min-height:56px;border:0;background:none;color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:12px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   .bar button:active{background:rgba(255,255,255,.08)}
@@ -394,7 +399,7 @@ ol.steps li{margin-bottom:6px}
   .bar button{min-height:46px}.bar .big{width:52px;height:52px;min-height:52px}
 }
 </style>
-<script src="mongolian.js?v=26"></script>
-<script src="app.js?v=26"></script>
+<script src="mongolian.js?v=27"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>
