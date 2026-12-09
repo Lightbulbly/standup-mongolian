@@ -62,7 +62,8 @@ nav button[aria-selected=true]{background:var(--gold);color:#1a1400;border-color
 .watch{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;padding:16px max(4vw,12px);align-items:start}
 .vid{position:sticky;top:12px}
 .frame{position:relative;aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.45)}
-.frame>div,.frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.frame>div,.frame iframe,.frame video{position:absolute;inset:0;width:100%;height:100%;border:0}
+.frame video{background:#000;object-fit:contain}
 .ph{display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;color:var(--mute);background:radial-gradient(ellipse at 50% 0,rgba(246,180,14,.25),transparent 70%),#0b1452}
 .ctl{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .ctl .chip{min-height:40px;padding:0 12px;font-size:14px}
@@ -245,6 +246,9 @@ ol.steps li{margin-bottom:6px}
       <h2 style="font-size:26px">Add a video</h2>
       <label for="aUrl">YouTube link</label>
       <input id="aUrl" inputmode="url" placeholder="https://www.youtube.com/watch?v=…">
+      <label for="aVid">…or your own video file</label>
+      <input type="file" id="aVid" accept="video/*,audio/*">
+      <p class="note" style="margin-top:6px">From your phone's Photos or Files, or your computer. It stays on this device only — nothing is uploaded anywhere.</p>
       <label for="aTitle">Title (optional)</label>
       <input id="aTitle" placeholder="Comedian — bit name">
       <label for="aText">Mongolian subtitles</label>
@@ -324,6 +328,7 @@ ol.steps li{margin-bottom:6px}
   .hc{flex:none;min-height:32px;padding:0 11px;border-radius:16px;border:1px solid var(--line);background:var(--bg2);font-size:13px;display:inline-flex;align-items:center;white-space:nowrap;color:var(--ink)}
   .hc[aria-pressed=true],.hc.on{border-color:var(--gold);color:var(--gold)}
   #hLine{color:var(--mute)}
+  .watch{align-items:stretch}
   .tr{flex:1;min-height:0;max-height:none;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:4px 10px 30vh;padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
   .ln{grid-template-columns:minmax(0,1fr) auto;padding:10px;border-radius:10px;cursor:pointer;-webkit-tap-highlight-color:transparent}
   .ln .ts{grid-column:1/-1;padding:0;pointer-events:none}
@@ -369,7 +374,7 @@ ol.steps li{margin-bottom:6px}
   .bar button{min-height:46px}.bar .big{width:52px;height:52px;min-height:52px}
 }
 </style>
-<script src="mongolian.js?v=20"></script>
-<script src="app.js?v=20"></script>
+<script src="mongolian.js?v=21"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>

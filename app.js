@@ -85,24 +85,81 @@ async function claude(prompt, max) {
 const errText = e => e && e.message === 'quota' ? 'Free translation limit reached for today. Add an email or a Claude key in Settings.' : e && /api key|authentication|401/i.test(e.message) ? 'Your Claude key was refused — check it in Settings.' : 'Couldn’t translate right now — check your connection and try again.';
 const TUTOR = 'You are a Mongolian (Khalkha, Cyrillic) tutor for an English speaker learning from stand-up comedy.';
 
-/* ---------- YouTube player ---------- */
+/* ---------- players: a YouTube video, or a video file from this device ---------- */
 let player = null, ready = false, apiReady = false, wantId = '';
+let ytP = null, ytReady = false, ytStarted = false;
 window.onYouTubeIframeAPIReady = () => { apiReady = true; if (wantId) makePlayer(wantId); };
 (function loadApi() { const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s); })();
+function useYT() {
+  player = ytP; ready = ytReady;
+  try { lv.pause(); } catch (e) {} lv.hidden = true; $('#ph').hidden = true; $('#yt').hidden = false;
+  document.body.classList.toggle('started', ytStarted);
+}
 function makePlayer(id) {
-  $('#ph').hidden = true; $('#yt').hidden = false;
-  if (player && ready) { player.cueVideoById(id); return; }
-  if (player) return;
-  player = new YT.Player('yt', {
+  if (ytP && ytReady) { useYT(); ytP.cueVideoById(id); return; }
+  player = null; ready = false; lv.hidden = true; $('#ph').hidden = true; $('#yt').hidden = false;
+  if (ytP) return;
+  ytP = new YT.Player('yt', {
     videoId: id, playerVars: { playsinline: 1, rel: 0, modestbranding: 1, cc_load_policy: 0, disablekb: 1 },
-    events: { onReady: () => { ready = true; try { player.setPlaybackRate(ui.rate); } catch (e) {} }, onStateChange: onState }
+    events: {
+      onReady: () => { ytReady = true; try { ytP.setPlaybackRate(ui.rate); } catch (e) {} if (L().yt) { useYT(); if (L().yt !== id) ytP.cueVideoById(L().yt); } },
+      onStateChange: e => { if (e.data === 1) { ytStarted = true; if (player === ytP) document.body.classList.add('started'); } if (player === ytP) onState(e); }
+    }
   });
+}
+// a video (or audio) file the person chose; kept in this browser's storage so it survives reloads
+const lv = document.createElement('video');
+lv.id = 'lv'; lv.setAttribute('playsinline', ''); lv.playsInline = true; lv.preload = 'auto'; lv.hidden = true;
+$('#frame').insertBefore(lv, $('#tapv'));
+const lvControls = () => { lv.controls = !matchMedia('(max-width:860px)').matches; };
+lvControls(); matchMedia('(max-width:860px)').addEventListener('change', lvControls);
+const LOCAL = {
+  getCurrentTime: () => lv.currentTime,
+  getPlayerState: () => lv.ended ? 0 : lv.paused ? 2 : 1,
+  seekTo: t => { try { lv.currentTime = t; } catch (e) {} },
+  playVideo: () => { const p = lv.play(); if (p && p.catch) p.catch(() => {}); },
+  pauseVideo: () => lv.pause(),
+  setPlaybackRate: r => { lv.playbackRate = r; },
+  getVideoData: () => ({}), cueVideoById: () => {}
+};
+lv.addEventListener('playing', () => { if (player === LOCAL) onState({ data: 1 }); });
+lv.addEventListener('pause', () => { if (player === LOCAL) onState({ data: 2 }); });
+lv.addEventListener('loadedmetadata', () => { if (player === LOCAL) { ready = true; lv.playbackRate = ui.rate; } });
+const memVideos = new Map();
+const idb = (() => {
+  let dbp;
+  const open = () => dbp || (dbp = new Promise((res, rej) => { const r = indexedDB.open('standup-mongolian', 1); r.onupgradeneeded = () => r.result.createObjectStore('videos'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+  const run = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('videos', mode), q = fn(t.objectStore('videos')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }));
+  return { get: k => run('readonly', s => s.get(k)), put: (k, v) => run('readwrite', s => s.put(v, k)), del: k => run('readwrite', s => s.delete(k)) };
+})();
+function keepVideo(id, file) {
+  memVideos.set(id, file);
+  return idb.put(id, file).catch(() => toast('This video plays now, but there wasn’t room to keep it — you’ll choose it again next time'));
+}
+let lvURL = null;
+async function useLocal(v) {
+  try { if (ytP && ytReady) ytP.pauseVideo(); } catch (e) {}
+  player = LOCAL; ready = false; $('#yt').hidden = true; document.body.classList.add('started');
+  let blob = memVideos.get(v.id);
+  if (!blob) { try { blob = await idb.get(v.id); } catch (e) {} }
+  if (L() !== v) return;
+  if (!blob) {
+    lv.hidden = true; $('#ph').hidden = false;
+    $('#ph').innerHTML = '<div><p style="margin:0 0 12px">This lesson’s video isn’t saved on this device.</p><label class="chip go" style="cursor:pointer">Choose the video file<input type="file" id="relink" accept="video/*,audio/*" hidden></label></div>';
+    $('#relink').onchange = e => { const f = e.target.files[0]; if (f) { keepVideo(v.id, f); useLocal(v); } };
+    return;
+  }
+  if (lvURL) URL.revokeObjectURL(lvURL);
+  lvURL = URL.createObjectURL(blob);
+  $('#ph').hidden = true; lv.src = lvURL; lv.hidden = false;
 }
 function showVideo() {
   const v = L();
-  if (!v.yt) { $('#ph').hidden = false; $('#yt').hidden = true; if (ready) try { player.pauseVideo(); } catch (e) {} $('#ph').textContent = v.sample ? 'This sample has no video — tap the lines below to try it. Add a real set on the Add video tab.' : 'No YouTube link for this lesson — add one on the Add video tab.'; return; }
+  if (v.local) { useLocal(v); return; }
+  try { lv.pause(); } catch (e) {} lv.hidden = true;
+  if (!v.yt) { player = null; ready = false; $('#ph').hidden = false; $('#yt').hidden = true; try { if (ytReady) ytP.pauseVideo(); } catch (e) {} $('#ph').textContent = v.sample ? 'This sample has no video — tap the lines below to try it. Add a real set on the Add video tab.' : 'No video for this lesson — add a YouTube link or a video file on the Add video tab.'; return; }
   wantId = v.yt;
-  if (apiReady) makePlayer(v.yt); else { $('#ph').hidden = false; $('#ph').textContent = 'Loading the video…'; }
+  if (apiReady) makePlayer(v.yt); else { player = null; ready = false; $('#yt').hidden = true; $('#ph').hidden = false; $('#ph').textContent = 'Loading the video…'; }
 }
 const now = () => { try { return ready ? player.getCurrentTime() : 0; } catch (e) { return 0; } };
 const playing = () => { try { return ready && player.getPlayerState() === 1; } catch (e) { return false; } };
@@ -116,10 +173,8 @@ function lineAt(t) {
   return ans;
 }
 const endOf = i => { const ls = L().lines; return ls[i + 1] && ls[i + 1].t != null ? ls[i + 1].t : (ls[i].e ?? Infinity); };
-let started = false;
 function onState(ev) {
   if (ev.data === 1 && pausedFor === active) pausedFor = -2;
-  if (ev.data === 1 && !started) { started = true; document.body.classList.add('started'); }
   const pi = $('#bPlayI'); if (pi) pi.textContent = ev.data === 1 || ev.data === 3 ? '❚❚' : '▶';
   try { const d = player.getVideoData(), v = L(); if (d && d.title && v.yt === d.video_id && (v.title === 'YouTube video' || v.title === 'Untitled set')) { v.title = d.title; save(); $('#vTitle').textContent = v.title; renderPick(); renderLib(); } } catch (e) {}
 }
@@ -135,7 +190,7 @@ function playSeg(s0, e0, i, kind, rate) {
   seek(s0, true);
 }
 setInterval(() => {
-  if (!ready || !L().yt) return;
+  if (!ready || !(L().yt || L().local)) return;
   const t = now(), pl = playing();
   playhead(t);
   if (seg) {
@@ -321,7 +376,7 @@ function render() {
 function renderPick() { $('#pick').innerHTML = lessons.map((x, i) => `<option value="${i}"${i === cur ? ' selected' : ''}>${esc(x.title)}</option>`).join(''); }
 function redrawLine(i) { const el = $('#ln' + i); if (el) el.outerHTML = lineHTML(L().lines[i], i); if (i === active) setActive(i, false); }
 function renderLib() {
-  $('#libList').innerHTML = lessons.map((x, i) => `<li><span><b style="font-size:16px">${esc(x.title)}</b><br><small>${x.lines.length} lines${x.yt ? '' : ' · no video'}</small></span><button class="chip" data-open="${i}" style="width:auto">Open</button><button data-del="${i}" aria-label="Delete ${esc(x.title)}">×</button></li>`).join('');
+  $('#libList').innerHTML = lessons.map((x, i) => `<li><span><b style="font-size:16px">${esc(x.title)}</b><br><small>${x.lines.length} lines${x.yt ? '' : x.local ? ' · your video' : ' · no video'}</small></span><button class="chip" data-open="${i}" style="width:auto">Open</button><button data-del="${i}" aria-label="Delete ${esc(x.title)}">×</button></li>`).join('');
 }
 
 /* ---------- line translation ---------- */
@@ -482,7 +537,7 @@ function placePicker() { const p = $('#pick'); if (phone.matches) { if (p.parent
 placePicker(); phone.addEventListener('change', placePicker);
 function playTap() {
   togglePlay();
-  if (!started) setTimeout(() => { if (!started && !playing()) toast('Tap the video once to start it — iPhone needs that the first time'); }, 1500);
+  if (player === ytP && !ytStarted) setTimeout(() => { if (!ytStarted && !playing()) toast('Tap the video once to start it — iPhone needs that the first time'); }, 1500);
 }
 $('#bPlay').onclick = playTap;
 $('#tapv').onclick = togglePlay;
@@ -576,19 +631,23 @@ $('#addForm').addEventListener('submit', async e => {
   if ($('#aText').value.trim()) items.push({ text: $('#aText').value, name: '' });
   for (const f of files) items.push({ text: await f.text(), name: f.name.replace(/\.(srt|vtt|txt)$/i, '') });
   if (!items.length) return msg('Paste subtitles or choose an .srt file first.');
+  const vid = $('#aVid').files[0];
+  if (vid && items.length > 1) return msg('With a video file, add one subtitle file — the one that goes with that video.');
+  if (vid && url) return msg('Use either a YouTube link or a video file, not both.');
   const added = []; let bad = 0;
   for (const it of items) {
     const lines = parse(it.text);
     if (!lines.length || !CYR.test(lines.map(l => l.mn).join(''))) { bad++; continue; }
-    const yt = (items.length === 1 ? ytId(url) : '') || ytId(it.name) || '';
-    const nm = (items.length === 1 && title) || it.name.replace(/\s*\[[\w-]{11}\]\s*/, ' ').replace(/[._]+/g, ' ').trim() || (yt ? 'YouTube video' : 'Untitled set');
+    const yt = vid ? '' : (items.length === 1 ? ytId(url) : '') || ytId(it.name) || '';
+    const nm = (items.length === 1 && title) || (vid && vid.name.replace(/\.[^.]+$/, '').replace(/[._]+/g, ' ').trim()) || it.name.replace(/\s*\[[\w-]{11}\]\s*/, ' ').replace(/[._]+/g, ' ').trim() || (yt ? 'YouTube video' : 'Untitled set');
     const ex = yt ? lessons.findIndex(l => l.yt === yt) : -1;
     const obj = { id: 'v' + Date.now() + Math.random().toString(36).slice(2, 6), title: nm, yt, lines };
+    if (vid) { obj.local = true; obj.file = vid.name; await keepVideo(obj.id, vid); }
     if (ex >= 0) { obj.id = lessons[ex].id; lessons[ex] = obj; added.push(ex); } else { lessons.push(obj); added.push(lessons.length - 1); }
   }
   if (!added.length) return msg(bad ? 'No Mongolian (Cyrillic) text found — check that you downloaded the Mongolian subtitles.' : 'Nothing to import.');
   if (items.length === 1 && !lessons[added[0]].yt && url) return msg('That link doesn’t look like a YouTube video link.');
-  $('#aText').value = ''; $('#aFile').value = ''; $('#aUrl').value = ''; $('#aTitle').value = ''; msg(bad ? `${bad} file(s) skipped: no Mongolian text.` : '');
+  $('#aText').value = ''; $('#aFile').value = ''; $('#aVid').value = ''; $('#aUrl').value = ''; $('#aTitle').value = ''; msg(bad ? `${bad} file(s) skipped: no Mongolian text.` : '');
   save(); openLesson(added[0]);
 });
 $('#libList').addEventListener('click', e => {
@@ -597,6 +656,7 @@ $('#libList').addEventListener('click', e => {
   if (d != null) {
     const i = +d, b = e.target;
     if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '?'; b.setAttribute('aria-label', 'Tap again to delete'); setTimeout(() => { b.dataset.sure = ''; b.textContent = '×'; }, 3000); return; }
+    if (lessons[i].local) { memVideos.delete(lessons[i].id); idb.del(lessons[i].id).catch(() => {}); }
     lessons.splice(i, 1); if (!lessons.length) lessons.push(JSON.parse(JSON.stringify(SAMPLE)));
     if (cur >= lessons.length) cur = lessons.length - 1; save(); render(); showVideo();
   }
