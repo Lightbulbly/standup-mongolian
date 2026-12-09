@@ -587,6 +587,23 @@ function phoneTap(i) {
   playLine(i);
 }
 // English under one line (left swipe) or back to Mongolian only (right swipe)
+// play a line after a swipe or drag, sliding the gold highlight from the old line to the new one so you can see where it went
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function playSlide(i) {
+  const tr = $('#tr'), a = $('#ln' + active);
+  if (!a || active === i || calm.matches) { playLine(i); return; }
+  // start where the old line is, or at the edge of the view if it has scrolled away
+  const top0 = Math.max(tr.scrollTop - a.offsetHeight, Math.min(tr.scrollTop + tr.clientHeight, a.offsetTop)), h0 = a.offsetHeight;
+  playLine(i);
+  const b = $('#ln' + i); if (!b) return;
+  tr.querySelectorAll('.spot').forEach(x => x.remove());
+  const sp = document.createElement('div'); sp.className = 'spot';
+  sp.style.cssText = `top:${top0}px;height:${h0}px;left:${b.offsetLeft}px;width:${b.offsetWidth}px`;
+  tr.appendChild(sp); b.classList.add('arriving');
+  sp.getBoundingClientRect(); // start the transition from here
+  sp.style.top = b.offsetTop + 'px'; sp.style.height = b.offsetHeight + 'px';
+  setTimeout(() => { b.classList.remove('arriving'); sp.classList.add('gone'); setTimeout(() => sp.remove(), 200); }, 280);
+}
 async function lineEnglish(i, show) {
   const l = L().lines[i]; if (!l) return;
   const c = cache['l:' + l.mn];
@@ -639,18 +656,18 @@ $('#tr').addEventListener('touchend', e => {
   if (k.mode === 'pending' || k.mode === 'done') return; // a tap (handled by click) or a word card
   held = true; // anything else is not a tap
   if (k.mode === 'hold') { playLine(k.i); toast('Repeat'); return; }
-  if (k.mode === 'scrub') { playLine(k.to); return; }
+  if (k.mode === 'scrub') { playSlide(k.to); return; }
   if (k.mode === 'h') { if (Math.abs(dx) >= 50 && k.i >= 0) lineEnglish(k.i, dx < 0); return; }
   // vertical
   const a = k.pts[0], b = k.pts[k.pts.length - 1], v = b[0] > a[0] ? -(b[1] - a[1]) / (b[0] - a[0]) : 0;
   if (Math.abs(dy) < SHORT_PX && dt < SHORT_MS && Math.abs(dy) > 12) {
     const base = active >= 0 ? active : (cursor >= 0 ? cursor : 0), i = base + (dy < 0 ? 1 : -1);
     if (i >= 0 && i < L().lines.length) toast(dy < 0 ? 'Next line' : 'Previous line');
-    playLine(i); return;
+    playSlide(i); return;
   }
   if (Math.abs(v) > 0.4) { glide(v); return; }
   // a plain drag: play the line it landed on (the one in the middle)
-  const i = middleLine(); if (i >= 0) playLine(i);
+  const i = middleLine(); if (i >= 0) playSlide(i);
 }, { passive: true });
 $('#tr').addEventListener('touchcancel', () => { g = null; unhold(); }, { passive: true });
 $('#tr').addEventListener('contextmenu', e => { if (phone.matches) e.preventDefault(); });

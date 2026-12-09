@@ -351,6 +351,10 @@ ol.steps li{margin-bottom:6px}
   .ln.on.playing .body::before{content:"NOW · tap to pause · hold to repeat"}
   .ln.lhold{background:rgba(127,212,255,.14)}
   .w.hold{background:rgba(246,180,14,.35)}
+  #tr{position:relative}
+  .spot{position:absolute;z-index:3;pointer-events:none;border-radius:10px;background:linear-gradient(90deg,rgba(246,180,14,.34),rgba(246,180,14,.16));box-shadow:inset 6px 0 0 var(--gold),0 0 0 2px var(--gold);transition:top .28s cubic-bezier(.2,.8,.2,1),height .28s cubic-bezier(.2,.8,.2,1),opacity .2s}
+  .spot.gone{opacity:0}
+  .ln.on.arriving{background:transparent;box-shadow:none}
   .xbar{display:flex;flex:none;justify-content:space-around;align-items:center;gap:4px;padding:6px 8px;padding-bottom:max(8px,env(safe-area-inset-bottom));background:#08103a;border-top:1px solid var(--line)}
   .bar button{flex:1;min-height:56px;border:0;background:none;color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:12px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   .bar button:active{background:rgba(255,255,255,.08)}
@@ -390,7 +394,7 @@ ol.steps li{margin-bottom:6px}
   .bar button{min-height:46px}.bar .big{width:52px;height:52px;min-height:52px}
 }
 </style>
-<script src="mongolian.js?v=25"></script>
-<script src="app.js?v=25"></script>
+<script src="mongolian.js?v=26"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>
