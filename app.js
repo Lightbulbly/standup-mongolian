@@ -387,10 +387,16 @@ $('#cRate').onchange = e => { ui.rate = +e.target.value; save(); try { player.se
 $('#cLat').onclick = () => { ui.lat = !ui.lat; save(); render(); };
 $('#cEn').onclick = () => { ui.en = !ui.en; Object.values(cache).forEach(c => { if (c && typeof c === 'object' && 'open' in c) c.open = false; }); save(); render(); };
 $('#cAll').onclick = translateAll;
+let last1 = 0, last1Line = -1;
 const KEYS = {
   Numpad5: () => moveCursor(-1), Numpad2: () => moveCursor(1),
   Numpad0: playCursor, NumpadEnter: playCursor,
-  Numpad1: repeatActive,
+  Numpad1: () => {
+    // one tap repeats the active line; a quick second tap jumps to the line before it
+    const t = Date.now();
+    if (t - last1 < 400 && last1Line >= 0) { last1 = 0; playLine(last1Line - 1); toast('Previous line'); }
+    else { last1 = t; last1Line = active; repeatActive(); }
+  },
   Numpad3: () => playLine(active + 1), Numpad4: () => playLine(active - 1),
   Numpad6: peekCursor, Numpad7: cursorHome,
   Numpad8: togglePause,
@@ -400,7 +406,7 @@ const KEYS = {
 addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('input,textarea,select') || $('#tab-watch').hidden || e.metaKey || e.ctrlKey || e.altKey) return;
   const f = KEYS[e.code];
-  if (f) { e.preventDefault(); f(); return; }
+  if (f) { e.preventDefault(); if (!e.repeat) f(); return; }
   const onBtn = e.target.closest && e.target.closest('button,a');
   if (e.key === ' ' && ready) { e.preventDefault(); if (seg && seg.rate) try { player.setPlaybackRate(ui.rate); } catch (er) {} seg = null; playing() ? player.pauseVideo() : player.playVideo(); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); moveCursor(-1); }
