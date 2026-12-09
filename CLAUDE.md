@@ -18,7 +18,7 @@ Plain static site. No framework, no build step, no package.json.
 | `manifest.json`, `icons/` | Home Screen web app (PWA) manifest and icons. |
 | `tests/` | Playwright browser tests (see below). |
 
-**Every change to `app.js` or `mongolian.js` must bump the `?v=N` query on their `<script>` tags in `index.html`** (currently `v=27`) — GitHub Pages caches scripts and phones otherwise keep the old version.
+**Every change to `app.js` or `mongolian.js` must bump the `?v=N` query on their `<script>` tags in `index.html`** (currently `v=28`) — GitHub Pages caches scripts and phones otherwise keep the old version.
 
 Branches: `main` is live. `mobile-ios` was used to build the iPhone layout and is currently identical to `main`.
 
@@ -76,7 +76,7 @@ Layout, top to bottom: header (lesson picker, Words, ＋ Add, ⋯ More) → vide
 | Swipe a line left / right | English under that line / Mongolian only |
 | Hold a word (450 ms) | Word card (bottom sheet) |
 
-After a swipe or drag picks a new line, playback pauses and the highlight walks there one line at a time (`playSlide`: each line it passes gets a `.pass` highlight and a ↓/↑ tag, its colour stepping from the selected-line blue to the playing-line gold (`--p`, `color-mix`), 150–320 ms per hop, at most 12 hops, about 2 s at most). The screen follows it, the old line fades, the new line's gold fills in, and the line plays when the highlight arrives. A new touch cancels the walk. Skipped with reduced motion. The owner asked for it slow enough to follow.
+After a swipe or drag picks a new line (`playSlide`): playback pauses and the target gets a blue SELECTED outline (`.tgt`). The gold highlight, a `.spot` overlay that stays gold the whole way (no colour change), hops there one line at a time, each hop a short slide. The hops start quick and slow down near the target, at most 12 hops and about 2 s. The screen follows it. On landing, a blue ripple marks the selection (`.landed`), the blue fades (`.tgt-out`), and then the line plays. A new touch cancels it, and it's skipped with reduced motion. This is the owner's design: keep the gold as the thing that moves and the blue as the destination.
 
 The app owns vertical scrolling in the phone transcript (`touch-action:none` plus its own drag and glide), so it can tell a short flick from a long one. Set `scrollTop` with `scrollTo({behavior:'instant'})` there: the transcript has `scroll-behavior:smooth`.
 

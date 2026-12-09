@@ -587,32 +587,54 @@ function phoneTap(i) {
   playLine(i);
 }
 // English under one line (left swipe) or back to Mongolian only (right swipe)
-/* play a line after a swipe or drag. The highlight walks there one line at a time (each line it passes lights up
-   and fades), the screen follows it, and the line plays once the highlight has arrived — so you can see where it went. */
+/* play a line after a swipe or drag, showing where playback goes:
+   1. the target line gets the blue "selected" outline and playback pauses;
+   2. the gold highlight (a .spot overlay, same gold all the way) hops there one line at a time, each hop a short
+      slide; hops start quick and slow down near the end; the screen follows;
+   3. it lands on the blue line, a ripple marks the selection, the blue fades;
+   4. then the line plays. */
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let slide = null;
-function stopSlide() { if (!slide) return; clearTimeout(slide.t); document.querySelectorAll('.ln.pass,.ln.leaving').forEach(x => { x.classList.remove('pass', 'leaving', 'up', 'down'); x.style.removeProperty('--p'); }); delete $('#tr').dataset.to; slide = null; }
+function stopSlide() {
+  if (!slide) return;
+  slide.timers.forEach(clearTimeout);
+  document.querySelectorAll('.ln.tgt,.ln.leaving').forEach(x => x.classList.remove('tgt', 'tgt-out', 'landed', 'leaving'));
+  document.querySelectorAll('#tr .spot').forEach(x => x.remove());
+  delete $('#tr').dataset.to; slide = null;
+}
 function playSlide(i) {
   stopSlide();
-  const n = L().lines.length, from = active;
-  if (from < 0 || from === i || i < 0 || i >= n || calm.matches) { playLine(i); return; }
+  const tr = $('#tr'), n = L().lines.length, from = active, a = $('#ln' + from), t = $('#ln' + i);
+  if (!a || !t || from === i || calm.matches) { playLine(i); return; }
   if (playing()) player.pauseVideo();
-  const dir = i > from ? 1 : -1, dist = Math.abs(i - from);
-  // every line on the way, at most 12 hops; slower for short moves, never more than about 2 s in all
-  const hops = Math.min(dist, 12), per = Math.max(150, Math.min(320, 2000 / hops)), path = [];
+  const dir = i > from ? 1 : -1, dist = Math.abs(i - from), hops = Math.min(dist, 12), path = [];
   for (let k = 1; k <= hops; k++) path.push(from + dir * Math.round(k * dist / hops));
-  const old = $('#ln' + from); if (old) old.classList.add('leaving');
-  slide = { k: 0, t: 0 }; $('#tr').dataset.to = i;
-  const step = () => {
-    if (!slide) return;
-    document.querySelectorAll('.ln.pass').forEach(x => { x.classList.remove('pass', 'up', 'down'); x.style.removeProperty('--p'); });
-    if (slide.k === path.length) { stopSlide(); playLine(i); const b = $('#ln' + i); if (b) { b.style.setProperty('--p', (path.length / (path.length + 1)).toFixed(2)); b.classList.add('arriving'); requestAnimationFrame(() => requestAnimationFrame(() => { b.classList.remove('arriving'); b.style.removeProperty('--p'); })); } return; }
-    const el = $('#ln' + path[slide.k]);
-    // the colour shifts a step per hop: from the blue of a selected line towards the gold of the playing line
-    if (el) { el.style.setProperty('--p', ((slide.k + 1) / (path.length + 1)).toFixed(2)); el.classList.add('pass', dir > 0 ? 'down' : 'up'); showLine(el); }
-    slide.k++; slide.t = setTimeout(step, per);
-  };
-  step();
+  // hop durations: quick at first, slowing down towards the target (ease-out); about 2 s at most in all
+  const w = path.map((_, k) => 1 + 2.2 * Math.pow((k + 1) / hops, 2)), total = Math.min(2000, 260 + 190 * hops), sum = w.reduce((x, y) => x + y, 0);
+  const durs = w.map(x => Math.max(110, Math.round(total * x / sum)));
+  slide = { timers: [] }; tr.dataset.to = i;
+  t.classList.add('tgt');                       // 1. the target is marked blue
+  const sp = document.createElement('div'); sp.className = 'spot';
+  const top0 = Math.max(tr.scrollTop - a.offsetHeight, Math.min(tr.scrollTop + tr.clientHeight, a.offsetTop));
+  sp.style.cssText = `top:${top0}px;height:${a.offsetHeight}px;left:${a.offsetLeft}px;width:${a.offsetWidth}px;transition:none`;
+  tr.appendChild(sp); a.classList.add('leaving'); // the gold is now the moving spot
+  sp.getBoundingClientRect();
+  let at = 0;
+  path.forEach((j, k) => {                      // 2. hop line by line
+    slide.timers.push(setTimeout(() => {
+      const el = $('#ln' + j); if (!el) return;
+      const d = Math.round(durs[k] * 0.75);
+      sp.style.transition = `top ${d}ms cubic-bezier(.3,.7,.4,1),height ${d}ms cubic-bezier(.3,.7,.4,1)`;
+      sp.style.top = el.offsetTop + 'px'; sp.style.height = el.offsetHeight + 'px';
+      showLine(el);
+    }, at));
+    at += durs[k];
+  });
+  slide.timers.push(setTimeout(() => {          // 3. landed: ripple, then the blue fades
+    t.classList.add('landed');
+    slide.timers.push(setTimeout(() => t.classList.add('tgt-out'), 250));
+    slide.timers.push(setTimeout(() => { stopSlide(); playLine(i); }, 650)); // 4. play
+  }, at));
 }
 async function lineEnglish(i, show) {
   const l = L().lines[i]; if (!l) return;
