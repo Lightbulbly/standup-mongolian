@@ -517,11 +517,9 @@ async function gloss(btn) {
     const lem = (c && c.lemma) || a.lemma || w;
     const le = cache['l:' + line];
     h += `<p class="ctx">${esc(line)}</p>` + (le ? `<p class="note" style="color:#ffe6a6;font-size:15px;margin:-4px 0 10px">${esc(le.en)}</p>` : `<button class="chip" data-lineen style="margin:-4px 0 10px">Show this line in English</button>`);
-    h += `<button class="chip" data-edit style="margin:0 0 10px">Edit this line</button>`;
     h += `<div class="links"><a target="_blank" rel="noopener" href="https://translate.google.com/?sl=mn&tl=en&text=${encodeURIComponent(line)}">Google Translate</a><a target="_blank" rel="noopener" href="https://en.wiktionary.org/wiki/${encodeURIComponent(lem.toLowerCase())}#Mongolian">Wiktionary</a></div>`;
     h += `<button class="save"${saved ? ' disabled' : ''}>${saved ? 'Saved to My words' : 'Save to My words'}</button>`;
     g.innerHTML = h;
-    g.querySelector('[data-edit]').onclick = () => editLine(i, wordEnd(line, +btn.dataset.k));
     const lb = g.querySelector('[data-lineen]'); if (lb) lb.onclick = async () => { lb.textContent = 'Translating…'; try { await translateLine(i, true); } catch (e) { lb.textContent = errText(e); return; } draw(); };
     g.querySelector('.save').onclick = e => {
       const cc = cache[k] && cache[k].src === 'claude' ? cache[k] : null;
@@ -532,8 +530,10 @@ async function gloss(btn) {
   }
 }
 
-/* ---------- line editing (from the word card: "Edit this line") ----------
-   The line's Mongolian turns into a text box with the cursor right after the word that was held.
+/* ---------- line editing ----------
+   Phone: hold a line away from its words, an Edit button shows under the thumb, let go on it.
+   Desktop: E edits the selected line.
+   The line's Mongolian turns into a text box; the cursor goes where the line was held (between two words) or at the end.
    Enter or Save keeps it, Esc or Cancel drops it. The first edit keeps the file's text in l.orig ("Restore original").
    English and word notes are cached by the line's text, so an edited line is translated again when asked. */
 let editing = -1;
@@ -542,6 +542,23 @@ function wordEnd(mn, k) { // character offset just after word number k (counted 
   for (let j = 0; j < ps.length; j++) { pos += ps[j].length; if (j % 2 && n++ === k) return pos; }
   return mn.length;
 }
+function caretAt(i, x, y) { // the word boundary nearest a point on line i, or the end of the line
+  const l = L().lines[i], mn = document.querySelector(`#ln${i} .body > .mn`); if (!l || !mn) return l ? l.mn.length : 0;
+  const ws = [...mn.querySelectorAll('.w')]; let best = l.mn.length, bd = 40;
+  ws.forEach((b, j) => {
+    const r = b.getBoundingClientRect(); if (y < r.top - 6 || y > r.bottom + 6) return;
+    const end = wordEnd(l.mn, +b.dataset.k), start = end - b.dataset.w.length;
+    [[r.left, start], [r.right, j === ws.length - 1 ? l.mn.length : end]].forEach(([px, off]) => { const d = Math.abs(px - x); if (d < bd) { bd = d; best = off; } });
+  });
+  return best;
+}
+function showPop(x, y) {
+  let p = $('#editPop'); if (!p) { p = document.createElement('div'); p.id = 'editPop'; p.className = 'editpop'; p.textContent = '✎ Edit line'; document.body.append(p); }
+  x = Math.max(POP_W / 2 + 6, Math.min(innerWidth - POP_W / 2 - 6, x)); // keep it on screen near the edges
+  p.style.left = x + 'px'; p.style.top = y + 'px'; p.hidden = false;
+  return x;
+}
+const hidePop = () => { const p = $('#editPop'); if (p) p.hidden = true; };
 function editLine(i, at) {
   closeGloss(); if (editing >= 0) endEdit();
   const l = L().lines[i], el = $('#ln' + i); if (!l || !el) return;
@@ -554,6 +571,7 @@ function editLine(i, at) {
   ta.value = l.mn; fit();
   ta.focus({ preventScroll: true }); // in the tap's own click, so the iPhone keyboard opens
   ta.setSelectionRange(at, at);
+  setTimeout(() => { if (editing === i && document.activeElement === ta) ta.setSelectionRange(at, at); }, 60); // a late click must not move it
   ta.addEventListener('input', fit);
   ta.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); endEdit(ta.value); }
@@ -632,7 +650,8 @@ $('#pick').onchange = e => openLesson(+e.target.value);
    - long or fast swipe: glide through the transcript (the middle line is highlighted; tap to play)
    - swipe left: show this line in English · swipe right: Mongolian only */
 let holdT = null, held = false;
-const HOLD_MS = 450, SHORT_PX = 140, SHORT_MS = 400, STEP_PX = 40;
+const HOLD_MS = 450, SHORT_PX = 140, SHORT_MS = 400, STEP_PX = 40, POP_W = 150, POP_H = 64, DBL_MS = 320;
+let lastTap = { i: -1, t: 0 };
 function phoneTap(i) {
   if (i === active && ready) {
     if (playing()) { player.pauseVideo(); return; }
@@ -714,7 +733,7 @@ function glide(v) { // v in px per ms; positive = content moves up (scroll down)
   };
   glideRAF = requestAnimationFrame(step);
 }
-const unhold = () => { clearTimeout(holdT); holdT = null; document.querySelectorAll('.w.hold,.ln.lhold').forEach(x => x.classList.remove('hold', 'lhold')); };
+const unhold = () => { clearTimeout(holdT); holdT = null; hidePop(); document.querySelectorAll('.w.hold,.ln.lhold').forEach(x => x.classList.remove('hold', 'lhold')); };
 let g = null; // the gesture in progress
 $('#tr').addEventListener('touchstart', e => {
   held = false; g = null;
@@ -724,7 +743,7 @@ $('#tr').addEventListener('touchstart', e => {
   const p = e.touches[0], w = e.target.closest('.w'), row = e.target.closest('.ln');
   g = { mode: 'pending', x0: p.clientX, y0: p.clientY, t0: performance.now(), top0: $('#tr').scrollTop, row, i: row ? +row.id.slice(2) : -1, w, pts: [[performance.now(), p.clientY]] };
   if (w) { w.classList.add('hold'); holdT = setTimeout(() => { held = true; unhold(); if (g) g.mode = 'done'; gloss(w); }, HOLD_MS); return; }
-  if (row) holdT = setTimeout(() => { holdT = null; if (!g || g.mode !== 'pending') return; g.mode = 'hold'; row.classList.add('lhold'); }, HOLD_MS);
+  if (row) holdT = setTimeout(() => { holdT = null; if (!g || g.mode !== 'pending') return; g.mode = 'hold'; g.at = caretAt(g.i, g.x0, g.y0); row.classList.add('lhold'); g.px = showPop(g.x0, g.y0); }, HOLD_MS);
 }, { passive: true });
 $('#tr').addEventListener('touchmove', e => {
   if (!g || !phone.matches) return;
@@ -732,7 +751,7 @@ $('#tr').addEventListener('touchmove', e => {
   const p = e.touches[0], dx = p.clientX - g.x0, dy = p.clientY - g.y0, far = Math.abs(dx) > 8 || Math.abs(dy) > 8;
   g.pts.push([performance.now(), p.clientY]); if (g.pts.length > 6) g.pts.shift();
   if (g.mode === 'pending' && far) { unhold(); g.mode = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'; }
-  if (g.mode === 'hold' && far) { g.mode = 'scrub'; g.to = g.i; }
+  if (g.mode === 'hold' && (Math.abs(p.clientX - g.px) > POP_W / 2 || Math.abs(dy) > POP_H / 2)) { hidePop(); g.mode = 'scrub'; g.to = g.i; } // slid off the Edit button
   if (g.mode === 'v') $('#tr').scrollTo({ top: g.top0 - dy, behavior: 'instant' }); // the transcript scrolls smoothly by default: follow the finger exactly
   if (g.mode === 'scrub') {
     const n = L().lines.length, to = Math.max(0, Math.min(n - 1, g.i + Math.trunc(-dy / STEP_PX)));
@@ -744,8 +763,8 @@ $('#tr').addEventListener('touchend', e => {
   const p = e.changedTouches[0], dx = p.clientX - k.x0, dy = p.clientY - k.y0, dt = performance.now() - k.t0;
   if (k.mode === 'pending' || k.mode === 'done') return; // a tap (handled by click) or a word card
   held = true; // anything else is not a tap
-  if (k.mode === 'hold') { playLine(k.i); toast('Repeat'); return; }
-  if (k.mode === 'scrub') { playSlide(k.to); return; }
+  if (k.mode === 'hold') { e.preventDefault(); editLine(k.i, k.at); return; } // let go on the Edit button (no mouse events after, or they'd take the focus away)
+  if (k.mode === 'scrub') { if (k.to === k.i) phoneTap(k.i); else playSlide(k.to); return; }
   if (k.mode === 'h') { if (Math.abs(dx) >= 50 && k.i >= 0) lineEnglish(k.i, dx < 0); return; }
   // vertical
   const a = k.pts[0], b = k.pts[k.pts.length - 1], v = b[0] > a[0] ? -(b[1] - a[1]) / (b[0] - a[0]) : 0;
@@ -757,7 +776,7 @@ $('#tr').addEventListener('touchend', e => {
   if (Math.abs(v) > 0.4) { glide(v); return; }
   // a plain drag: play the line it landed on (the one in the middle)
   const i = middleLine(); if (i >= 0) playSlide(i);
-}, { passive: true });
+}, { passive: false });
 $('#tr').addEventListener('touchcancel', () => { g = null; unhold(); }, { passive: true });
 $('#tr').addEventListener('contextmenu', e => { if (phone.matches) e.preventDefault(); });
 let pickRAF = 0;
@@ -779,7 +798,11 @@ $('#tr').addEventListener('click', e => {
   if (e.target.closest('.edit')) return;
   if (phone.matches) {
     if (held) { held = false; return; }
-    const row = e.target.closest('.ln'); if (row) phoneTap(+row.id.slice(2));
+    const row = e.target.closest('.ln'); if (!row) return;
+    const i = +row.id.slice(2), t = Date.now();
+    // a single tap acts at once; a second tap on the same line soon after plays it from the start
+    if (lastTap.i === i && t - lastTap.t < DBL_MS) { lastTap = { i: -1, t: 0 }; playLine(i); return; }
+    lastTap = { i, t }; phoneTap(i);
     return;
   }
   const w = e.target.closest('.w'); if (w) return gloss(w);
@@ -882,7 +905,8 @@ const KEYS = {
   Numpad3: () => playLine(active + 1), Numpad4: () => playLine(active - 1),
   Numpad6: peekCursor, Numpad7: cursorHome,
   Numpad8: togglePause,
-  Numpad9: () => { playLine(active >= 0 ? active : 0, SLOW, true); toast('Slow replay'); }
+  Numpad9: () => { playLine(active >= 0 ? active : 0, SLOW, true); toast('Slow replay'); },
+  KeyE: () => { const i = cursor >= 0 ? cursor : active; if (i >= 0) editLine(i, L().lines[i].mn.length); }
 };
 addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('input,textarea,select') || $('#tab-watch').hidden || e.metaKey || e.ctrlKey || e.altKey) return;

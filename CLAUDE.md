@@ -18,7 +18,7 @@ Plain static site. No framework, no build step, no package.json.
 | `manifest.json`, `icons/` | Home Screen web app (PWA) manifest and icons. |
 | `tests/` | Playwright browser tests (see below). |
 
-**Every change to `app.js` or `mongolian.js` must bump the `?v=N` query on their `<script>` tags in `index.html`** (currently `v=30`) — GitHub Pages caches scripts and phones otherwise keep the old version.
+**Every change to `app.js` or `mongolian.js` must bump the `?v=N` query on their `<script>` tags in `index.html`** (currently `v=31`) — GitHub Pages caches scripts and phones otherwise keep the old version.
 
 Branches: `main` is live. `mobile-ios` was used to build the iPhone layout and is currently identical to `main`.
 
@@ -40,8 +40,8 @@ Branches: `main` is live. `mobile-ios` was used to build the iPhone layout and i
 - **Players**: YouTube IFrame API (`ytP`) or a local `<video>` (`LOCAL` adapter) behind one interface used through the `player` variable: `getCurrentTime`, `seekTo`, `playVideo`, `pauseVideo`, `getPlayerState`, `setPlaybackRate`.
 - **Highlighting**: active line = gold fill, bar and a NOW tag; selected line = blue border and a SELECTED tag; other lines fade. Played/selected lines are always scrolled to the middle of the view (inside the transcript box only — never scroll the page).
 - **Cursor**: a text cursor moves through the active line in reading order; its position is estimated by syllable (vowel groups) with short pauses at punctuation; words already reached turn gold. It is an estimate — subtitles only give line timings. **No word-by-word playback** (tried and dropped).
-- **Word card**: Latin spelling, dictionary form, meaning, approximate suffix breakdown (e.g. оч + оо + гүй), "show this line in English", Edit this line, Save to My words.
-- **Editing a line** (`editLine` / `endEdit`): "Edit this line" on the word card turns that line's Mongolian into a text box in place, with the cursor right after the word that opened the card, and pauses playback. Enter or Save keeps it, Esc or Cancel drops it. The first edit keeps the file's text in `l.orig` ("Restore original"). Translations are cached by line text, so an edited line is translated again. Touches inside `.edit` are ignored by the phone gesture handlers. Text only for now (no timing, split or merge).
+- **Word card**: Latin spelling, dictionary form, meaning, approximate suffix breakdown (e.g. оч + оо + гүй), "show this line in English", Save to My words. (No edit button on the card: editing starts from holding the line.)
+- **Editing a line** (`editLine` / `endEdit`): phone — hold a line away from its words (timestamp row, space beside the text) and an "✎ Edit line" button (`#editPop`) appears under the thumb; let go on it to edit. Desktop — E edits the selected line. The line's Mongolian turns into a text box in place and playback pauses. The cursor goes to the word boundary nearest the hold (`caretAt`), else the end; in practice the gap between words is too narrow to hold (the touch snaps to the word), so it's usually the end. The touchend that opens it calls `preventDefault()` so no mouse events follow and steal the focus. Enter or Save keeps it, Esc or Cancel drops it. The first edit keeps the file's text in `l.orig` ("Restore original"). Translations are cached by line text, so an edited line is translated again. Touches inside `.edit` are ignored by the phone gesture handlers. Text only for now (no timing, split or merge).
 - **Translation**: MyMemory by default (free, CORS, ~5k chars/day per visitor, 50k with an email). Optional: the visitor's own Claude API key, called from the browser with `anthropic-dangerous-direct-browser-access`, models `claude-haiku-5-5` / `claude-sonnet-5-5`, for exact breakdowns and slang/joke notes.
 
 ### Desktop keyboard (number pad)
@@ -59,7 +59,7 @@ Branches: `main` is live. `mobile-ios` was used to build the iPhone layout and i
 | 9 | Replay the active line slowly (0.75× — YouTube only plays at set speeds) |
 | Shift + 1…9 / Shift + 0 | Play each line that many times / loop |
 
-Laptop fallbacks: ↑ ↓ select, Enter play, R repeat, ← → previous/next, Space play/pause, `?` key guide. Plain top-row digits do nothing.
+Laptop fallbacks: ↑ ↓ select, Enter play, R repeat, E edit the selected line, ← → previous/next, Space play/pause, `?` key guide. Plain top-row digits do nothing.
 
 ### iPhone (≤860 px) — Home Screen web app, gestures only
 
@@ -69,11 +69,12 @@ Layout, top to bottom: header (lesson picker, Words, ＋ Add, ⋯ More) → vide
 |---|---|
 | Tap a line | Play it |
 | Tap the playing line | Pause; tap again resumes (or replays if the line had finished) |
+| Double tap a line (< 320 ms) | Play it from the start (the first tap still acts at once) |
 | Short swipe up / down (< 140 px, < 400 ms) | Play the next / previous line |
 | Drag slowly, let go | Play the line in the middle (where the drag landed) |
 | Long or fast swipe | Glide through the transcript; the middle line is highlighted (tap to play) |
-| Hold a line away from its words (450 ms), let go | Repeat it from the start |
-| Hold a line, then drag up / down | Move one line per 40 px; let go to play the line you land on |
+| Hold a line away from its words (450 ms), let go | An Edit button shows under the thumb; letting go on it edits the line |
+| Hold a line, then slide off the Edit button | Move one line per 40 px up / down; let go to play the line you land on (same line = a tap) |
 | Swipe a line left / right | English under that line / Mongolian only |
 | Hold a word (450 ms) | Word card (bottom sheet) |
 
@@ -81,7 +82,7 @@ After a swipe or drag picks a new line (`playSlide`): playback pauses and the ta
 
 The app owns vertical scrolling in the phone transcript (`touch-action:none` plus its own drag and glide), so it can tell a short flick from a long one. Set `scrollTop` with `scrollTo({behavior:'instant'})` there: the transcript has `scroll-behavior:smooth`.
 
-There is no double-tap gesture (replaced by hold, at the owner's request). The active line's tag shows its place and what a tap will do, e.g. "3 / 9 · NOW · tap to pause · hold to repeat", "3 / 9 · PAUSED · tap to resume", "3 / 9 · DONE · tap to replay" (`data-n` on its `.body`). There is no separate line-count chip on phones.
+There is no hold-to-repeat any more (replaced by double tap to restart, at the owner's request; hold now edits). The active line's tag shows its place and what a tap will do, e.g. "3 / 9 · NOW · tap to pause · double tap to restart", "3 / 9 · PAUSED · tap to resume · double tap to restart", "3 / 9 · DONE · tap to replay" (`data-n` on its `.body`). There is no separate line-count chip on phones.
 
 Sheets (word card, More, Words, Add, Settings) slide up and close with a swipe down or a tap on the dimmed area. Landscape puts the video and transcript side by side. There are deliberately **no buttons in the lower half of the screen**. On iPhone the very first YouTube play may need one tap on the video itself.
 

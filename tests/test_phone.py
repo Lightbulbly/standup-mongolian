@@ -1,4 +1,4 @@
-"""iPhone (emulated): gestures — tap plays, tap pauses/resumes, double-tap repeats, hold a word, scroll highlights."""
+"""iPhone (emulated): gestures — tap plays, tap pauses/resumes, double tap restarts, hold a line edits it, hold a word, scroll highlights."""
 import asyncio, sys
 from playwright.async_api import async_playwright
 from helpers import FAKE_YT, OUT, server, add_youtube_lesson, state, clear_log, pauses, seeks, Checker
@@ -37,12 +37,26 @@ async def main():
             async def hold_line(i, ms=650):
                 await into_view(i); bx = await pg.locator(f'#ln{i}').bounding_box()
                 await touch_hold(bx['x'] + bx['width'] - 20, bx['y'] + 10, ms)   # the timestamp row: no words there
-            s = await step(lambda: hold_line(2), 700)
-            c.ok(seeks(s) == [6.5] and not pauses(s), f"holding the line (away from the words) repeats it from the start ({s['log']})")
+            # hold away from the words: an Edit button under the thumb; let go on it to edit (cursor at the end)
+            await into_view(2); bx = await pg.locator('#ln2').bounding_box(); hx, hy = bx['x'] + bx['width'] - 20, bx['y'] + 10
+            await clear_log(pg)
+            await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': hx, 'y': hy}]}); await pg.wait_for_timeout(600)
+            pop = await pg.evaluate("(()=>{const p=document.getElementById('editPop');if(!p||p.hidden)return null;const r=p.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()")
+            c.ok(pop and abs(pop[0] - hx) < 80 and abs(pop[1] - hy) < 2, f"holding a line away from its words shows the Edit button under the thumb ({pop}, thumb {hx:.0f},{hy:.0f})")
+            await pg.screenshot(path=f'{OUT}/phone-edit-pop.png')
+            await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); await pg.wait_for_timeout(400)
+            before2 = await pg.evaluate("document.querySelector('#ln2 .body > .mn')?.textContent || ''")
+            e = await pg.evaluate("(()=>{const t=document.querySelector('#ln2 .edit textarea');return t&&{v:t.value,at:t.selectionStart,focus:document.activeElement===t,pop:!document.getElementById('editPop').hidden}})()")
+            s = await state(pg)
+            c.ok(e and e['focus'] and e['at'] == len(e['v']) and not e['pop'] and not seeks(s), f"letting go on it edits the line, cursor at the end, no playback ({e}, {s['log']})")
+            await pg.evaluate("document.getElementById('install')&&(document.getElementById('install').hidden=true)"); await pg.screenshot(path=f'{OUT}/phone-edit-line.png')
+            await pg.tap('#ln2 [data-ed=cancel]'); await pg.wait_for_timeout(300)
+            c.ok(not await pg.locator('.edit').count(), "Cancel closes the editor")
             async def dbl():
                 await tap(2); await pg.wait_for_timeout(120); await tap(2, False)
+            await tap(2); await pg.wait_for_timeout(1500)
             s = await step(dbl, 700)
-            c.ok(not seeks(s), f"double-tap no longer restarts the line: it pauses and resumes ({s['log']})")
+            c.ok(seeks(s) and set(seeks(s)) == {6.5} and s['active'] == 'ln2' and not s['log'][-1].startswith('pause'), f"double tap plays the line from the start ({s['log']})")
             async def drag(i, dx, dy, ms=120, hold=0, steps=6):
                 await into_view(i); bx = await pg.locator(f'#ln{i}').bounding_box(); x, y = bx['x'] + bx['width'] - 20, bx['y'] + 10
                 await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
@@ -57,6 +71,7 @@ async def main():
             c.ok(seeks(s) == [6.5] and s['active'] == 'ln2', f"short swipe down plays the previous line ({s['log']}, {s['active']})")
             s = await step(lambda: drag(2, 0, 82, ms=300, hold=600, steps=10), 1900)
             c.ok(seeks(s) == [0.5] and s['active'] == 'ln0', f"hold then drag down 2 steps moves 2 lines back and plays that line ({s['log']}, {s['active']})")
+            c.ok(not await pg.locator('.edit').count(), "...and doesn't open the editor")
             await pg.route('**/api.mymemory.translated.net/**', lambda r: r.fulfill(status=200, content_type='application/json', body='{"responseStatus":200,"responseData":{"translatedText":"TEST ENGLISH"}}'))
             await drag(0, -120, 0); await pg.wait_for_timeout(500)
             en = await pg.evaluate("document.querySelector('#ln0 .en')?.textContent || ''")
@@ -94,26 +109,21 @@ async def main():
             c.ok(s['gloss'] is not None, f"holding a word opens its card ({s['gloss']})")
             c.ok(not seeks(s), f"...and doesn't restart the line ({s['log']})")
             await pg.screenshot(path=f'{OUT}/phone-word-card.png')
-            # Edit this line, from the word card: cursor lands right after the held word
-            before = await pg.evaluate("document.querySelector('#ln7 .mn').textContent")
-            w1 = await pg.evaluate("document.querySelector('#ln7 .w').textContent")
-            await clear_log(pg); await pg.tap('#gloss [data-edit]'); await pg.wait_for_timeout(400)
-            e = await pg.evaluate("(()=>{const t=document.querySelector('#ln7 .edit textarea');return t&&{v:t.value,at:t.selectionStart,focus:document.activeElement===t,card:!document.getElementById('gloss').hidden}})()")
-            c.ok(e and e['v'] == before and e['focus'] and not e['card'], f"Edit this line opens a focused text box in the line and closes the card ({e})")
-            c.ok(e and e['at'] == before.index(w1) + len(w1), f"the cursor sits right after the held word ({e and e['at']})")
-            await pg.evaluate("document.getElementById('install')&&(document.getElementById('install').hidden=true)"); await pg.screenshot(path=f'{OUT}/phone-edit-line.png')
-            tb = await pg.locator('#ln7 .edit textarea').bounding_box()
-            await touch_hold(tb['x'] + 30, tb['y'] + tb['height'] / 2, 100); await pg.wait_for_timeout(300)
-            s = await state(pg)
-            c.ok(not seeks(s) and await pg.locator('#ln7 .edit').count() == 1, f"touching the text box doesn't play the line or close the editor ({s['log']})")
+            c.ok(not await pg.locator('#gloss [data-edit]').count(), "the word card has no Edit button")
+            await pg.tap('#gloss .x'); await pg.wait_for_timeout(300)
+            # hold the line's timestamp row (no words there): edit, cursor at the end
+            # (the space between two words is too narrow to hold: the touch snaps to the nearest word)
+            before = await pg.evaluate("document.querySelector('#ln7 .body > .mn').textContent")
+            await into_view(7); bx = await pg.locator('#ln7').bounding_box()
+            await touch_hold(bx['x'] + 40, bx['y'] + 10, 650); await pg.wait_for_timeout(400)
+            e = await pg.evaluate("(()=>{const t=document.querySelector('#ln7 .edit textarea');return t&&{v:t.value,at:t.selectionStart}})()")
+            c.ok(e and e['v'] == before and e['at'] == len(before), f"holding the timestamp row edits the line ({e})")
             await pg.evaluate("(()=>{const t=document.querySelector('#ln7 .edit textarea');t.focus();t.setSelectionRange(t.value.length,t.value.length)})()")
             await pg.keyboard.type(' шинэ'); await pg.tap('#ln7 [data-ed=save]'); await pg.wait_for_timeout(300)
-            st = await pg.evaluate("(()=>{const ls=JSON.parse(localStorage['sm.lessons']);const l=ls[ls.length-1].lines[7];return {mn:l.mn,orig:l.orig,shown:document.querySelector('#ln7 .mn').textContent,box:!!document.querySelector('.edit')}})()")
+            st = await pg.evaluate("(()=>{const ls=JSON.parse(localStorage['sm.lessons']);const l=ls[ls.length-1].lines[7];return {mn:l.mn,orig:l.orig,shown:document.querySelector('#ln7 .body > .mn').textContent,box:!!document.querySelector('.edit')}})()")
             c.ok(st['mn'] == before + ' шинэ' and st['orig'] == before and st['shown'] == st['mn'] and not st['box'], f"Save keeps the edit and remembers the original ({st})")
-            # Restore original
-            bx = await pg.locator('#ln7 .w >> nth=0').bounding_box()
-            await touch_hold(bx['x'] + bx['width'] / 2, bx['y'] + bx['height'] / 2, 650); await pg.wait_for_timeout(400)
-            await pg.tap('#gloss [data-edit]'); await pg.wait_for_timeout(300)
+            await into_view(7); bx = await pg.locator('#ln7').bounding_box()
+            await touch_hold(bx['x'] + bx['width'] - 20, bx['y'] + 10, 650); await pg.wait_for_timeout(400)
             await pg.tap('#ln7 [data-ed=orig]'); await pg.wait_for_timeout(300)
             st = await pg.evaluate("(()=>{const ls=JSON.parse(localStorage['sm.lessons']);const l=ls[ls.length-1].lines[7];return {mn:l.mn,orig:l.orig??null}})()")
             c.ok(st['mn'] == before and st['orig'] is None, f"Restore original puts the file's text back ({st})")
