@@ -171,12 +171,21 @@ function playLine(i, rate, keepSel) {
 }
 /* the selection ("cursor") is the line you are about to play; it follows playback until you move it */
 let cursor = -1, cursorMoved = false;
+const phone = matchMedia('(max-width:860px)');
+// bring a line into view; on phones keep it clear of the pinned video panel
+function showLine(el) {
+  if (!el) return;
+  if (!phone.matches) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+  const top = $('.vid').getBoundingClientRect().height, room = innerHeight - top, r = el.getBoundingClientRect();
+  const y = scrollY + r.top - top - Math.max(8, (room - r.height) / 2);
+  scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+}
 function markCursor(scroll) {
   document.querySelectorAll('.ln.cue').forEach(x => x.classList.remove('cue'));
   const el = $('#ln' + cursor);
   if (!el) return;
   if (cursor !== active) el.classList.add('cue');
-  if (scroll) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (scroll) showLine(el);
 }
 function moveCursor(d) {
   const n = L().lines.length; if (!n) return;
@@ -196,9 +205,10 @@ function setActive(i, follow) {
   document.querySelectorAll('.ln.on').forEach(x => x.classList.remove('on'));
   active = i;
   const el = $('#ln' + i);
-  if (el) { el.classList.add('on'); if (follow && Date.now() - lastUserScroll > 3000) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  if (el) { el.classList.add('on'); if (follow && Date.now() - lastUserScroll > 3000) showLine(el); }
   const l = L().lines[i];
-  $('#cur').innerHTML = l ? `<p class="mn">${tokens(l.mn, i)}</p>${ui.lat ? `<p class="lat">${esc(lat(l.mn))}</p>` : ''}${enHTML(l, true)}` : '<p class="note">The line being spoken shows here.</p>';
+  $('#tr').classList.toggle('has-on', i >= 0);
+  $('#cur').innerHTML = l ? `<span class="lab">NOW · line ${i + 1} of ${L().lines.length}</span><p class="mn">${tokens(l.mn, i)}</p>${ui.lat ? `<p class="lat">${esc(lat(l.mn))}</p>` : ''}${enHTML(l, true)}` : '<p class="note">The line being spoken shows here.</p>';
   if (!cursorMoved) cursor = i;
   markCursor(false);
 }
