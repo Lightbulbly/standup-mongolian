@@ -1,0 +1,16 @@
+{
+  "name": "Stand-up Mongolian",
+  "short_name": "Stand-up MN",
+  "description": "Learn Mongolian by watching stand-up comedy with an interactive transcript.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0a1446",
+  "theme_color": "#0a1446",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

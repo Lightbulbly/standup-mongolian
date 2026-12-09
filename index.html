@@ -6,6 +6,13 @@
 <title>Stand-up Mongolian — learn Mongolian with comedy</title>
 <meta name="description" content="Watch Mongolian stand-up on YouTube with an interactive Cyrillic transcript. Paste an SRT, tap any word for its meaning and suffix breakdown, tap a line for the English.">
 <meta name="theme-color" content="#0a1446">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Stand-up MN">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;800&family=Noto+Sans:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -45,8 +52,8 @@ nav button[aria-selected=true]{background:var(--gold);color:#1a1400;border-color
   <h1>Stand-up <span>Mongolian</span></h1>
   <nav role="tablist">
     <button role="tab" data-tab="watch" aria-selected="true">Watch</button>
-    <button role="tab" data-tab="words" aria-selected="false">My words <span id="dueBadge"></span></button>
-    <button role="tab" data-tab="add" aria-selected="false">Add video</button>
+    <button role="tab" data-tab="words" aria-selected="false" aria-label="My words"><span class="dk">My words</span><span class="mb">Words</span> <span id="dueBadge"></span></button>
+    <button role="tab" data-tab="add" aria-selected="false" aria-label="Add video"><span class="dk">Add video</span><span class="mb">＋</span></button>
     <button role="tab" data-tab="settings" aria-selected="false" aria-label="Settings">⚙︎</button>
   </nav>
 </header>
@@ -121,7 +128,13 @@ kbd{display:inline-block;min-width:22px;padding:1px 6px;margin-right:6px;border-
 <main id="tab-watch">
   <div class="watch">
     <section class="vid">
-      <div class="frame" id="frame"><div class="ph" id="ph">Paste a YouTube link and subtitles on the Add video tab to watch along.</div><div id="yt" hidden></div></div>
+      <div class="frame" id="frame"><div class="ph" id="ph">Paste a YouTube link and subtitles on the Add video tab to watch along.</div><div id="yt" hidden></div><button class="tapv" id="tapv" aria-label="Play or pause"></button></div>
+      <div class="hud" id="hud">
+        <span class="hc" id="hLine">Line –</span>
+        <button class="hc" id="hPause" aria-pressed="true">Pause each line</button>
+        <button class="hc" id="hRep">1×</button>
+        <button class="hc" id="hRate">1× speed</button>
+      </div>
       <div class="ttl"><h2 id="vTitle"></h2><select id="pick" aria-label="Choose a lesson"></select></div>
       <div class="ctl">
         <button class="chip" id="cPrev" aria-label="Previous line">◀ Line</button>
@@ -169,7 +182,33 @@ kbd{display:inline-block;min-width:22px;padding:1px 6px;margin-right:6px;border-
 .gl .save[disabled]{opacity:.6}
 @media(max-width:860px){.gl{left:8px;right:8px;bottom:8px;width:auto;max-height:58vh}}
 </style>
+<div class="scrim" id="scrim" hidden></div>
 <aside class="gl" id="gloss" hidden aria-live="polite"></aside>
+<nav class="bar" id="bar" aria-label="Playback">
+  <button id="bPrev" aria-label="Previous line"><b>⏮</b><small>Prev</small></button>
+  <button id="bRep" aria-label="Repeat line. Double-tap for previous line, hold for slow"><b>↻</b><small>Repeat</small></button>
+  <button id="bPlay" class="big" aria-label="Play or pause"><b id="bPlayI">▶</b></button>
+  <button id="bNext" aria-label="Next line"><b>⏭</b><small>Next</small></button>
+  <button id="bMore" aria-label="More options"><b>⋯</b><small>More</small></button>
+</nav>
+<aside class="sheet more" id="more" hidden aria-label="More options">
+  <div class="grab"></div>
+  <h2>Options</h2>
+  <div class="opts">
+    <button class="chip" data-m="pause">Pause each line</button>
+    <button class="chip" data-m="rep">Repeat 1×</button>
+    <button class="chip" data-m="rate">Speed 1×</button>
+    <button class="chip" data-m="slow">Replay slowly</button>
+    <button class="chip" data-m="lat">Latin letters</button>
+    <button class="chip" data-m="en">English under lines</button>
+    <button class="chip" data-m="all">Translate all lines</button>
+    <button class="chip" data-m="words">My words</button>
+    <button class="chip" data-m="add">Add video · lessons</button>
+    <button class="chip" data-m="settings">Settings</button>
+  </div>
+  <p class="note" style="margin-top:12px">Tips: tap a line to select it, tap it again to play. Tap a word for its meaning. Double-tap Repeat for the previous line; hold it to replay slowly.</p>
+</aside>
+<div class="install" id="install" hidden><span>Install: tap <b>Share</b> then <b>Add to Home Screen</b> for a full-screen app.</span><button id="instX" aria-label="Dismiss">×</button></div>
 <div class="toast" id="toast" role="status" hidden></div>
 
 <style>
@@ -192,6 +231,7 @@ ol.steps li{margin-bottom:6px}
 .lib li button{grid-row:auto;grid-column:auto}
 </style>
 <section id="tab-words" class="pane" hidden>
+  <button class="shut mb" data-close aria-label="Close">Done</button>
   <div class="two">
     <div class="card flash" id="flash"></div>
     <div><h2 style="font-size:26px;margin-bottom:6px">Saved words</h2><p class="note">Kept in this browser. Settings has a backup to move them.</p><ul class="wl" id="wlist"></ul></div>
@@ -199,6 +239,7 @@ ol.steps li{margin-bottom:6px}
 </section>
 
 <section id="tab-add" class="pane" hidden>
+  <button class="shut mb" data-close aria-label="Close">Done</button>
   <div class="two">
     <form class="card" id="addForm">
       <h2 style="font-size:26px">Add a video</h2>
@@ -232,6 +273,7 @@ ol.steps li{margin-bottom:6px}
 </section>
 
 <section id="tab-settings" class="pane" hidden>
+  <button class="shut mb" data-close aria-label="Close">Done</button>
   <div class="two">
     <form class="card" id="setForm">
       <h2 style="font-size:26px">Translations</h2>
@@ -258,7 +300,76 @@ ol.steps li{margin-bottom:6px}
   </div>
 </section>
 
-<script src="mongolian.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<style>
+/* ---------- phone layout (iPhone first) ---------- */
+.mb,.hud,.bar,.tapv,.scrim,.sheet,.install{display:none}
+@media (max-width:860px){
+  .dk{display:none}.mb{display:inline}
+  html,body{height:100%;overflow:hidden}
+  body{display:flex;flex-direction:column;height:100dvh;overflow:hidden;padding-bottom:0}
+  header{flex:none;padding:6px 10px;padding-top:max(6px,env(safe-area-inset-top));padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right));gap:6px;flex-wrap:nowrap;border-bottom-width:3px}
+  header h1{display:none}
+  header #pick{flex:1;min-width:0;min-height:40px;padding:6px 10px;font-size:15px;font-weight:600;background:rgba(10,20,70,.85)}
+  nav{flex:none;flex-wrap:nowrap}
+  nav button{min-height:40px;min-width:44px;padding:0 10px}
+  nav button[data-tab=watch]{display:none}
+  #tab-watch{flex:1;min-height:0;display:flex}
+  #tab-watch[hidden]{display:flex!important}
+  .watch{flex:1;min-height:0;display:flex;flex-direction:column;padding:0}
+  .vid{position:static;flex:none;padding:8px 10px 0;box-shadow:none;background:none;padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+  .ttl,.ctl,.cur,.keys{display:none!important}
+  .tapv{position:absolute;inset:0;border:0;background:transparent;z-index:2}
+  body.started .tapv{display:block}
+  .hud{display:flex;gap:6px;padding:8px 0 6px;overflow-x:auto;scrollbar-width:none}
+  .hc{flex:none;min-height:32px;padding:0 11px;border-radius:16px;border:1px solid var(--line);background:var(--bg2);font-size:13px;display:inline-flex;align-items:center;white-space:nowrap;color:var(--ink)}
+  .hc[aria-pressed=true],.hc.on{border-color:var(--gold);color:var(--gold)}
+  #hLine{color:var(--mute)}
+  .tr{flex:1;min-height:0;max-height:none;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:4px 10px 30vh;padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+  .ln{grid-template-columns:minmax(0,1fr) auto;padding:10px;border-radius:10px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .ln .ts{grid-column:1/-1;padding:0;pointer-events:none}
+  .ln .trb.dk{display:none}
+  .ln .trb.mb{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;min-height:44px;padding:0;font-size:16px;color:var(--gold);border-color:var(--line)}
+  .ln.cue .body::before{content:"SELECTED · tap again to play"}
+  .bar{display:flex;flex:none;justify-content:space-around;align-items:center;gap:4px;padding:6px 8px;padding-bottom:max(8px,env(safe-area-inset-bottom));background:#08103a;border-top:1px solid var(--line)}
+  .bar button{flex:1;min-height:56px;border:0;background:none;color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:12px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  .bar button:active{background:rgba(255,255,255,.08)}
+  .bar b{font-size:22px;line-height:1;font-weight:400}
+  .bar small{font-size:11px;color:var(--mute)}
+  .bar .big{flex:none;width:64px;height:64px;min-height:64px;border-radius:50%;background:var(--gold);color:#1a1400;box-shadow:0 6px 18px rgba(246,180,14,.35)}
+  .bar .big b{font-size:26px}
+  .bar .held{background:rgba(127,212,255,.18)}
+  button,a,.ln{touch-action:manipulation}
+  .scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:25}
+  .scrim:not([hidden]){display:block}
+  .gl{left:0;right:0;bottom:0;width:auto;max-height:62vh;border-radius:18px 18px 0 0;padding:14px 16px;padding-bottom:max(16px,env(safe-area-inset-bottom));border-bottom:0}
+  .gl::before{content:"";display:block;width:40px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 10px}
+  .sheet:not([hidden]),.pane:not([hidden]){display:block;position:fixed;left:0;right:0;bottom:0;z-index:30;max-height:88dvh;overflow-y:auto;background:var(--card);border-radius:18px 18px 0 0;border:1px solid var(--line);border-bottom:0;padding:14px 16px;padding-bottom:max(18px,env(safe-area-inset-bottom));box-shadow:0 -20px 60px rgba(0,0,0,.5)}
+  .pane:not([hidden]){top:max(40px,calc(env(safe-area-inset-top) + 24px));max-width:none;margin:0}
+  .pane .two{grid-template-columns:minmax(0,1fr);gap:16px}
+  .pane .card{background:var(--bg2)}
+  .grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 10px}
+  .sheet h2{font-size:22px;margin-bottom:12px}
+  .opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .opts .chip{justify-content:center;white-space:normal;text-align:center;min-height:50px}
+  .shut{position:sticky;top:0;float:right;z-index:2;min-height:40px;padding:0 14px;border-radius:20px;border:0;background:var(--gold);color:#1a1400;font-weight:600;margin:-4px -4px 6px 8px}
+  .install:not([hidden]){display:flex;position:fixed;left:10px;right:10px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:20;align-items:center;gap:10px;background:#fff;color:#0a1446;border-radius:14px;padding:10px 12px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+  .install button{border:0;background:none;font-size:22px;width:40px;height:40px;color:#0a1446}
+  .toast{top:auto;bottom:calc(92px + env(safe-area-inset-bottom))}
+}
+@media (max-width:860px) and (orientation:landscape) and (max-height:560px){
+  header{display:none}
+  #tab-watch{overflow:hidden}
+  .watch{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);min-height:0;overflow:hidden}
+  .watch>.tr{height:100%;min-height:0;overflow-y:auto}
+  .install:not([hidden]){display:none}
+  .vid{padding:8px;padding-left:max(8px,env(safe-area-inset-left));display:flex;flex-direction:column;justify-content:center}
+  .frame{max-height:calc(100dvh - 120px);aspect-ratio:16/9;width:100%}
+  .tr{padding-bottom:20vh}
+  .bar{padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))}
+  .bar button{min-height:46px}.bar .big{width:52px;height:52px;min-height:52px}
+}
+</style>
+<script src="mongolian.js?v=20"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>

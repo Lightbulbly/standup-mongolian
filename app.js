@@ -116,8 +116,11 @@ function lineAt(t) {
   return ans;
 }
 const endOf = i => { const ls = L().lines; return ls[i + 1] && ls[i + 1].t != null ? ls[i + 1].t : (ls[i].e ?? Infinity); };
+let started = false;
 function onState(ev) {
   if (ev.data === 1 && pausedFor === active) pausedFor = -2;
+  if (ev.data === 1 && !started) { started = true; document.body.classList.add('started'); }
+  const pi = $('#bPlayI'); if (pi) pi.textContent = ev.data === 1 || ev.data === 3 ? '❚❚' : '▶';
   try { const d = player.getVideoData(), v = L(); if (d && d.title && v.yt === d.video_id && (v.title === 'YouTube video' || v.title === 'Untitled set')) { v.title = d.title; save(); $('#vTitle').textContent = v.title; renderPick(); renderLib(); } } catch (e) {}
 }
 /* segment playback (one line or one word, repeated ui.rep times) */
@@ -174,12 +177,12 @@ function playLine(i, rate, keepSel) {
 let cursor = -1, cursorMoved = false;
 const phone = matchMedia('(max-width:860px)');
 // bring a line into view; on phones keep it clear of the pinned video panel
+// centre a line inside the transcript box only (never scroll the page itself)
 function showLine(el) {
-  if (!el) return;
-  if (!phone.matches) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
-  const top = $('.vid').getBoundingClientRect().height, room = innerHeight - top, r = el.getBoundingClientRect();
-  const y = scrollY + r.top - top - Math.max(8, (room - r.height) / 2);
-  scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+  const tr = $('#tr'); if (!el || !tr.contains(el)) return;
+  if (tr.scrollHeight <= tr.clientHeight + 2) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+  const r = el.getBoundingClientRect(), b = tr.getBoundingClientRect();
+  tr.scrollTo({ top: tr.scrollTop + (r.top - b.top) - (tr.clientHeight - r.height) / 2, behavior: 'smooth' });
 }
 function markCursor(scroll) {
   document.querySelectorAll('.ln.cue').forEach(x => x.classList.remove('cue'));
@@ -203,7 +206,7 @@ function peekCursor() { const i = cursor >= 0 ? cursor : active; if (i >= 0) tra
 const reps = () => ui.rep || Infinity;
 const repLabel = () => ui.rep ? 'Repeat ' + ui.rep + '×' : 'Repeat ∞';
 function setRep(n) {
-  ui.rep = n; save(); $('#cRepN').textContent = repLabel(); $('#cRepN').setAttribute('aria-pressed', n !== 1);
+  ui.rep = n; save(); setTimeout(hud); $('#cRepN').textContent = repLabel(); $('#cRepN').setAttribute('aria-pressed', n !== 1);
   toast(n ? `Each line plays ${n}×` : 'Loop the line until you move on');
   const cap = l => ui.rep ? Math.min(l, ui.rep - 1) : Infinity;
   if (seg) seg.left = cap(seg.left); repLeft = cap(repLeft);
@@ -258,11 +261,28 @@ function playhead(t) {
   caretIn($('#ln' + active + ' .body'), f);
   caretIn($('#cur'), f);
 }
-function togglePause() { ui.pause = !ui.pause; pausedFor = -1; save(); $('#cPause').setAttribute('aria-pressed', ui.pause); toast('Pause each line: ' + (ui.pause ? 'on' : 'off')); }
+function togglePause() { ui.pause = !ui.pause; pausedFor = -1; save(); $('#cPause').setAttribute('aria-pressed', ui.pause); toast('Pause each line: ' + (ui.pause ? 'on' : 'off')); hud(); }
+const RATES = [1, 0.75, 0.5];
+function setRate(r) { ui.rate = r; save(); $('#cRate').value = String(r); try { player.setPlaybackRate(r); } catch (e) {} toast('Speed ' + r + '×'); hud(); }
+function hud() {
+  const n = L().lines.length;
+  $('#hLine').textContent = active >= 0 ? `Line ${active + 1} / ${n}` : `${n} lines`;
+  $('#hPause').setAttribute('aria-pressed', ui.pause); $('#hPause').textContent = ui.pause ? 'Pause each line ✓' : 'Pause each line ✗';
+  $('#hRep').textContent = ui.rep ? ui.rep + '× each' : 'Loop ∞'; $('#hRep').classList.toggle('on', ui.rep !== 1);
+  $('#hRate').textContent = ui.rate + '× speed'; $('#hRate').classList.toggle('on', ui.rate !== 1);
+  document.querySelectorAll('#more [data-m]').forEach(b => {
+    const m = b.dataset.m;
+    if (m === 'pause') { b.textContent = 'Pause each line: ' + (ui.pause ? 'on' : 'off'); b.setAttribute('aria-pressed', ui.pause); }
+    if (m === 'rep') b.textContent = 'Repeat: ' + (ui.rep ? ui.rep + '×' : 'loop');
+    if (m === 'rate') b.textContent = 'Speed: ' + ui.rate + '×';
+    if (m === 'lat') b.setAttribute('aria-pressed', ui.lat);
+    if (m === 'en') b.setAttribute('aria-pressed', ui.en);
+  });
+}
 function setActive(i, follow) {
   document.querySelectorAll('.ln.on').forEach(x => x.classList.remove('on'));
   document.querySelectorAll('#tr .w.sd').forEach(x => x.classList.remove('sd'));
-  active = i;
+  active = i; setTimeout(hud);
   const el = $('#ln' + i);
   if (el) { el.classList.add('on'); if (follow === 'force' || follow && Date.now() - lastUserScroll > 3000) showLine(el); }
   const l = L().lines[i];
@@ -286,7 +306,7 @@ function enHTML(l, force) {
 }
 function lineHTML(l, i) {
   const c = cache['l:' + l.mn], shown = c && (ui.en || c.open);
-  return `<div class="ln${i === active ? ' on' : ''}${i === cursor && i !== active ? ' cue' : ''}" id="ln${i}"><button class="ts" data-seek="${i}" aria-label="Play from ${fmt(l.t)}">${l.t == null ? '' : fmt(l.t)}</button><div class="body"><p class="mn">${tokens(l.mn, i)}</p>${ui.lat ? `<p class="lat">${esc(lat(l.mn))}</p>` : ''}${enHTML(l)}<div class="en" data-st="${i}"></div></div><button class="trb" data-tr="${i}">${shown ? 'Hide' : 'English'}</button></div>`;
+  return `<div class="ln${i === active ? ' on' : ''}${i === cursor && i !== active ? ' cue' : ''}" id="ln${i}"><button class="ts" data-seek="${i}" aria-label="Play from ${fmt(l.t)}">${l.t == null ? '' : fmt(l.t)}</button><div class="body"><p class="mn">${tokens(l.mn, i)}</p>${ui.lat ? `<p class="lat">${esc(lat(l.mn))}</p>` : ''}${enHTML(l)}<div class="en" data-st="${i}"></div></div><button class="trb dk" data-tr="${i}">${shown ? 'Hide' : 'English'}</button><button class="trb mb" data-play="${i}" aria-label="Play this line">▶</button></div>`;
 }
 function render() {
   const v = L();
@@ -351,7 +371,7 @@ async function gloss(btn) {
   document.querySelectorAll(`.w[data-l="${btn.dataset.l}"][data-w="${CSS.escape(btn.dataset.w)}"]`).forEach(x => x.classList.add('sel'));
   if (playing()) player.pauseVideo();
   const i = +btn.dataset.l, w = btn.dataset.w, line = L().lines[i].mn, k = 'w:' + line + '|' + w, g = $('#gloss');
-  gw = k; g.hidden = false;
+  gw = k; g.hidden = false; if (phone.matches) $('#scrim').hidden = false;
   const a = analyze(w);
   const rule = cache['wr:' + w.toLowerCase()];
   draw();
@@ -384,9 +404,12 @@ async function gloss(btn) {
     }
     if (err) h += `<p class="note" style="margin-top:8px">${esc(err)}</p>`;
     const lem = (c && c.lemma) || a.lemma || w;
-    h += `<p class="ctx">${esc(line)}</p><div class="links"><a target="_blank" rel="noopener" href="https://translate.google.com/?sl=mn&tl=en&text=${encodeURIComponent(line)}">Google Translate</a><a target="_blank" rel="noopener" href="https://en.wiktionary.org/wiki/${encodeURIComponent(lem.toLowerCase())}#Mongolian">Wiktionary</a></div>`;
+    const le = cache['l:' + line];
+    h += `<p class="ctx">${esc(line)}</p>` + (le ? `<p class="note" style="color:#ffe6a6;font-size:15px;margin:-4px 0 10px">${esc(le.en)}</p>` : `<button class="chip" data-lineen style="margin:-4px 0 10px">Show this line in English</button>`);
+    h += `<div class="links"><a target="_blank" rel="noopener" href="https://translate.google.com/?sl=mn&tl=en&text=${encodeURIComponent(line)}">Google Translate</a><a target="_blank" rel="noopener" href="https://en.wiktionary.org/wiki/${encodeURIComponent(lem.toLowerCase())}#Mongolian">Wiktionary</a></div>`;
     h += `<button class="save"${saved ? ' disabled' : ''}>${saved ? 'Saved to My words' : 'Save to My words'}</button>`;
     g.innerHTML = h;
+    const lb = g.querySelector('[data-lineen]'); if (lb) lb.onclick = async () => { lb.textContent = 'Translating…'; try { await translateLine(i, true); } catch (e) { lb.textContent = errText(e); return; } draw(); };
     g.querySelector('.save').onclick = e => {
       const cc = cache[k] && cache[k].src === 'claude' ? cache[k] : null;
       deck.push({ w, lemma: cc ? cc.lemma : a.lemma, gloss: cc ? cc.gloss : (a.gloss || mm || ''), ctx: line, due: Date.now(), ivl: 0 });
@@ -420,6 +443,8 @@ $('#wlist').addEventListener('click', e => { const i = e.target.dataset.wdel; if
 
 /* ---------- tabs & controls ---------- */
 function tab(n) {
+  $('#more').hidden = true;
+  $('#scrim').hidden = !(phone.matches && n !== 'watch');
   document.querySelectorAll('[role=tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === n));
   ['watch', 'words', 'add', 'settings'].forEach(x => { $('#tab-' + x).hidden = x !== n; });
   if (n !== 'watch') $('#gloss').hidden = true;
@@ -432,17 +457,79 @@ $('#pick').onchange = e => openLesson(+e.target.value);
 $('#tr').addEventListener('click', e => {
   const w = e.target.closest('.w'); if (w) return gloss(w);
   const s = e.target.closest('[data-seek]'); if (s) { playLine(+s.dataset.seek); return; }
-  const t = e.target.dataset.tr; if (t != null) translateLine(+t).catch(() => {});
+  const pb = e.target.closest('[data-play]'); if (pb) { playLine(+pb.dataset.play); return; }
+  const t = e.target.dataset.tr; if (t != null) { translateLine(+t).catch(() => {}); return; }
+  const row = e.target.closest('.ln'); if (!row || e.target.closest('button,a')) return;
+  const i = +row.id.slice(2);
+  if (i === cursor && cursorMoved) playCursor();
+  else if (i === active && !cursorMoved) repeatActive();
+  else { cursor = i; cursorMoved = true; markCursor(true); }
 });
 $('#cur').addEventListener('click', e => { const w = e.target.closest('.w'); if (w) gloss(w); });
-$('#gloss').addEventListener('click', e => { if (e.target.classList.contains('x')) { $('#gloss').hidden = true; gw = null; document.querySelectorAll('.w.sel').forEach(x => x.classList.remove('sel')); } });
+function closeGloss() { $('#gloss').hidden = true; gw = null; document.querySelectorAll('.w.sel').forEach(x => x.classList.remove('sel')); if ($('#more').hidden && $('#tab-watch').hidden === false) $('#scrim').hidden = true; }
+$('#gloss').addEventListener('click', e => { if (e.target.classList.contains('x')) closeGloss(); });
+$('#scrim').addEventListener('click', () => { closeGloss(); $('#more').hidden = true; tab('watch'); });
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => tab('watch')));
+// swipe down on a sheet's top area to close it
+document.querySelectorAll('.gl,.sheet,.pane').forEach(el => {
+  let y0 = null;
+  el.addEventListener('touchstart', e => { y0 = el.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
+  el.addEventListener('touchend', e => { if (y0 != null && e.changedTouches[0].clientY - y0 > 70) { if (el.id === 'gloss') closeGloss(); else { $('#more').hidden = true; tab('watch'); } } y0 = null; }, { passive: true });
+});
+
+/* ---------- phone controls ---------- */
+function placePicker() { const p = $('#pick'); if (phone.matches) { if (p.parentNode.tagName !== 'HEADER') $('header').prepend(p); } else if (p.parentNode.tagName === 'HEADER') $('.ttl').append(p); }
+placePicker(); phone.addEventListener('change', placePicker);
+function playTap() {
+  togglePlay();
+  if (!started) setTimeout(() => { if (!started && !playing()) toast('Tap the video once to start it — iPhone needs that the first time'); }, 1500);
+}
+$('#bPlay').onclick = playTap;
+$('#tapv').onclick = togglePlay;
+$('#bPrev').onclick = () => playLine(active - 1);
+$('#bNext').onclick = () => playLine(active + 1);
+$('#bMore').onclick = () => { hud(); $('#more').hidden = false; $('#scrim').hidden = false; };
+(() => {
+  // Repeat: tap = repeat line, double-tap = previous line, hold = slow replay
+  const b = $('#bRep'); let t0 = 0, hold = null, held = false, lastTap = 0, lastLine = -1;
+  b.addEventListener('pointerdown', () => { held = false; t0 = Date.now(); b.classList.add('held'); hold = setTimeout(() => { held = true; playLine(active >= 0 ? active : 0, 0.6, true); toast('Slow replay'); }, 550); });
+  const end = () => { clearTimeout(hold); b.classList.remove('held'); };
+  b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); b.addEventListener('pointerleave', end);
+  b.addEventListener('contextmenu', e => e.preventDefault());
+  b.addEventListener('click', () => {
+    if (held) return;
+    const t = Date.now();
+    if (t - lastTap < 400 && lastLine >= 0) { lastTap = 0; playLine(lastLine - 1); toast('Previous line'); }
+    else { lastTap = t; lastLine = active; repeatActive(); }
+  });
+})();
+$('#hPause').onclick = togglePause;
+$('#hRep').onclick = () => setRep({ 1: 2, 2: 3, 3: 0, 0: 1 }[ui.rep] ?? 1);
+$('#hRate').onclick = () => setRate(RATES[(RATES.indexOf(ui.rate) + 1) % RATES.length] || 1);
+$('#more').addEventListener('click', e => {
+  const m = e.target.dataset && e.target.dataset.m; if (!m) return;
+  if (m === 'pause') togglePause();
+  if (m === 'rep') setRep({ 1: 2, 2: 3, 3: 0, 0: 1 }[ui.rep] ?? 1);
+  if (m === 'rate') setRate(RATES[(RATES.indexOf(ui.rate) + 1) % RATES.length] || 1);
+  if (m === 'slow') { $('#more').hidden = true; $('#scrim').hidden = true; playLine(active >= 0 ? active : 0, 0.6, true); }
+  if (m === 'lat') $('#cLat').click();
+  if (m === 'en') $('#cEn').click();
+  if (m === 'words' || m === 'add' || m === 'settings') { tab(m); return; }
+  if (m === 'all') { $('#more').hidden = true; $('#scrim').hidden = true; translateAll(); toast('Translating all lines…'); }
+  hud();
+});
+try {
+  const ios = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (ios && !navigator.standalone && !LS.get('sm.instx', false) && phone.matches) $('#install').hidden = false;
+} catch (e) {}
+$('#instX').onclick = () => { $('#install').hidden = true; LS.set('sm.instx', true); };
 $('#cRep').onclick = () => playLine(active >= 0 ? active : 0);
 $('#cPrev').onclick = () => playLine(Math.max(0, active - 1));
 $('#cNext').onclick = () => playLine(Math.min(L().lines.length - 1, active + 1));
 $('#cPause').onclick = togglePause;
 $('#cRepN').onclick = () => setRep({ 1: 2, 2: 3, 3: 0, 0: 1 }[ui.rep] ?? 1);
 $('#cKeys').onclick = () => { const k = $('#keys'); k.hidden = !k.hidden; $('#cKeys').setAttribute('aria-pressed', !k.hidden); };
-$('#cRate').onchange = e => { ui.rate = +e.target.value; save(); try { player.setPlaybackRate(ui.rate); } catch (err) {} };
+$('#cRate').onchange = e => setRate(+e.target.value);
 $('#cLat').onclick = () => { ui.lat = !ui.lat; save(); render(); };
 $('#cEn').onclick = () => { ui.en = !ui.en; Object.values(cache).forEach(c => { if (c && typeof c === 'object' && 'open' in c) c.open = false; }); save(); render(); };
 $('#cAll').onclick = translateAll;
@@ -548,6 +635,6 @@ $('#bLoad').onclick = () => {
 /* ---------- start ---------- */
 const hashV = ytId(location.hash.slice(1));
 if (hashV) { const i = lessons.findIndex(l => l.yt === hashV); if (i >= 0) cur = i; else { tab('add'); $('#aUrl').value = 'https://www.youtube.com/watch?v=' + hashV; } }
-render(); showVideo(); renderWords();
+render(); showVideo(); renderWords(); hud();
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 })();
