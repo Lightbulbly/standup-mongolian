@@ -18,7 +18,7 @@ Plain static site. No framework, no build step, no package.json.
 | `manifest.json`, `icons/` | Home Screen web app (PWA) manifest and icons. |
 | `tests/` | Playwright browser tests (see below). |
 
-**Every change to `app.js` or `mongolian.js` must bump the `?v=N` query on their `<script>` tags in `index.html`** (currently `v=24`) — GitHub Pages caches scripts and phones otherwise keep the old version.
+**Every change to `app.js` or `mongolian.js` must bump the `?v=N` query on their `<script>` tags in `index.html`** (currently `v=25`) — GitHub Pages caches scripts and phones otherwise keep the old version.
 
 Branches: `main` is live. `mobile-ios` was used to build the iPhone layout and is currently identical to `main`.
 
@@ -69,6 +69,7 @@ Layout, top to bottom: header (lesson picker, Words, ＋ Add, ⋯ More) → vide
 | Tap a line | Play it |
 | Tap the playing line | Pause; tap again resumes (or replays if the line had finished) |
 | Short swipe up / down (< 140 px, < 400 ms) | Play the next / previous line |
+| Drag slowly, let go | Play the line in the middle (where the drag landed) |
 | Long or fast swipe | Glide through the transcript; the middle line is highlighted (tap to play) |
 | Hold a line away from its words (450 ms), let go | Repeat it from the start |
 | Hold a line, then drag up / down | Move one line per 40 px; let go to play the line you land on |

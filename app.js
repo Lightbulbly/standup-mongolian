@@ -573,6 +573,7 @@ $('#pick').onchange = e => openLesson(+e.target.value);
    - hold a line away from its words and let go: repeat it from the start
    - hold a line, then drag up/down: move one line at a time; let go to play the line you land on
    - short swipe up / down: play the next / previous line
+   - drag slowly and let go: play the line in the middle
    - long or fast swipe: glide through the transcript (the middle line is highlighted; tap to play)
    - swipe left: show this line in English · swipe right: Mongolian only */
 let holdT = null, held = false;
@@ -647,18 +648,24 @@ $('#tr').addEventListener('touchend', e => {
     if (i >= 0 && i < L().lines.length) toast(dy < 0 ? 'Next line' : 'Previous line');
     playLine(i); return;
   }
-  if (Math.abs(v) > 0.4) glide(v);
+  if (Math.abs(v) > 0.4) { glide(v); return; }
+  // a plain drag: play the line it landed on (the one in the middle)
+  const i = middleLine(); if (i >= 0) playLine(i);
 }, { passive: true });
 $('#tr').addEventListener('touchcancel', () => { g = null; unhold(); }, { passive: true });
 $('#tr').addEventListener('contextmenu', e => { if (phone.matches) e.preventDefault(); });
 let pickRAF = 0;
+function middleLine() {
+  const tr = $('#tr'), b = tr.getBoundingClientRect(), mid = b.top + tr.clientHeight / 2;
+  let best = -1, bd = 1e9;
+  for (const el of tr.querySelectorAll('.ln')) { const r = el.getBoundingClientRect(), d = Math.abs((r.top + r.bottom) / 2 - mid); if (d < bd) { bd = d; best = +el.id.slice(2); } }
+  return best;
+}
 $('#tr').addEventListener('scroll', () => {
   if (!phone.matches || Date.now() - progScroll < 600) return;
   cancelAnimationFrame(pickRAF);
   pickRAF = requestAnimationFrame(() => {
-    const tr = $('#tr'), b = tr.getBoundingClientRect(), mid = b.top + tr.clientHeight / 2;
-    let best = -1, bd = 1e9;
-    for (const el of tr.querySelectorAll('.ln')) { const r = el.getBoundingClientRect(), d = Math.abs((r.top + r.bottom) / 2 - mid); if (d < bd) { bd = d; best = +el.id.slice(2); } }
+    const best = middleLine();
     if (best >= 0 && best !== cursor) { cursor = best; cursorMoved = best !== active; markCursor(false); }
   });
 }, { passive: true });
