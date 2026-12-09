@@ -160,7 +160,7 @@ kbd{display:inline-block;min-width:22px;padding:1px 6px;margin-right:6px;border-
           <span><kbd>1</kbd>Repeat active line · double-tap: previous line</span><span><kbd>2</kbd>Select line below</span><span><kbd>3</kbd>Play next line</span>
           <span class="z"><kbd>0</kbd>Play / pause — the white line shows where the speech is</span><span><kbd>Enter</kbd>Play the selected line</span>
         </div>
-        <p class="note" style="margin-top:10px"><kbd>Shift</kbd> + <kbd>1</kbd>…<kbd>9</kbd> above the letters: play each line that many times · <kbd>Shift</kbd> + <kbd>0</kbd>: loop the line. A line runs from its timestamp to the next one. No number pad? <kbd>↑</kbd> <kbd>↓</kbd> select · <kbd>Enter</kbd> play selected · <kbd>R</kbd> repeat · <kbd>←</kbd> <kbd>→</kbd> previous/next · <kbd>Space</kbd> play/pause · <kbd>?</kbd> this list.</p>
+        <p class="note" style="margin-top:10px"><kbd>Shift</kbd> + <kbd>1</kbd>…<kbd>9</kbd> above the letters: play each line that many times · <kbd>Shift</kbd> + <kbd>0</kbd>: loop the line. A line runs from its timestamp to the next one. No number pad? <kbd>↑</kbd> <kbd>↓</kbd> select · <kbd>Enter</kbd> play selected · <kbd>R</kbd> repeat · <kbd>E</kbd> edit the selected line · <kbd>←</kbd> <kbd>→</kbd> previous/next · <kbd>Space</kbd> play/pause · <kbd>?</kbd> this list.</p>
       </div>
       <div class="cur" id="cur"><p class="note">The line being spoken shows here.</p></div>
     </section>
@@ -185,6 +185,9 @@ kbd{display:inline-block;min-width:22px;padding:1px 6px;margin-right:6px;border-
 .ln .edit .eb .chip{width:auto;min-height:44px}
 .ln.editing .body>.mn,.ln.editing .body>.lat,.ln.editing .body::before{display:none}
 .ln.editing{opacity:1!important}
+.editpop{position:fixed;z-index:40;width:150px;height:64px;margin:-32px 0 0 -75px;display:flex;align-items:center;justify-content:center;border-radius:32px;background:#7fd4ff;color:#06203a;font:700 18px/1 Rubik,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5);pointer-events:none;animation:popin .15s ease-out}
+.editpop[hidden]{display:none}
+@keyframes popin{from{transform:scale(.6);opacity:0}}
 .gl .ctx{font-size:14px;color:var(--mute);border-left:3px solid var(--gold);padding-left:10px;margin:12px 0}
 .gl .links{display:flex;gap:12px;flex-wrap:wrap;font-size:14px;margin:8px 0 12px}
 .gl .save{width:100%;min-height:44px;border-radius:10px;border:0;background:var(--gold);color:#1a1400;font-weight:600}
@@ -351,9 +354,9 @@ ol.steps li{margin-bottom:6px}
   #hMore{min-height:40px;min-width:44px;padding:0 10px;border-radius:20px;border:1px solid var(--line);background:rgba(10,20,70,.8);font-size:20px;line-height:1;display:inline-flex;align-items:center;justify-content:center}
   .tr{padding-top:26vh!important;padding-bottom:45vh!important;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
   .ln .trb.mb{display:none!important}
-  .ln.on.paused .body::before{content:attr(data-n) " · PAUSED · tap to resume · hold to repeat"}
+  .ln.on.paused .body::before{content:attr(data-n) " · PAUSED · tap to resume · double tap to restart"}
   .ln.on.paused.done .body::before{content:attr(data-n) " · DONE · tap to replay"}
-  .ln.on.playing .body::before{content:attr(data-n) " · NOW · tap to pause · hold to repeat"}
+  .ln.on.playing .body::before{content:attr(data-n) " · NOW · tap to pause · double tap to restart"}
   .ln.lhold{background:rgba(127,212,255,.14)}
   .w.hold{background:rgba(246,180,14,.35)}
   .ln{transition:background .45s ease,box-shadow .45s ease,opacity .3s ease}
@@ -407,7 +410,7 @@ ol.steps li{margin-bottom:6px}
   .bar button{min-height:46px}.bar .big{width:52px;height:52px;min-height:52px}
 }
 </style>
-<script src="mongolian.js?v=30"></script>
-<script src="app.js?v=30"></script>
+<script src="mongolian.js?v=31"></script>
+<script src="app.js?v=31"></script>
 </body>
 </html>
